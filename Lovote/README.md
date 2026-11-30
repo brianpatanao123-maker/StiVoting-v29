@@ -1,4 +1,4 @@
-# STI Voting — Student Council Election (C# / ASP.NET Core)
+# Lovote Voting — Student Council Election (C# / ASP.NET Core)
 
 A school election system with an STI blue-and-yellow theme. Students sign in with a Voter ID and
 voting code, choose candidates (browsable by party-list), review, and get a participation ticket.
