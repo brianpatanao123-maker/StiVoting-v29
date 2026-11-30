@@ -6,11 +6,11 @@
   <title>Analytics · STI Voting Admin</title>
   <link rel="icon" href="/img/favicon-64.png">
   <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
-  <script src="/js/loader.js?v=58"></script>
-  <link rel="stylesheet" href="/css/app.css?v=58">
+  <script src="/js/loader.js?v=59"></script>
+  <link rel="stylesheet" href="/css/app.css?v=59">
 </head>
 <body>
-<script src="/js/app.js?v=58"></script>
+<script src="/js/app.js?v=59"></script>
 <script>
 let O;
 
@@ -89,11 +89,13 @@ function render() {
         <div class="card-body">
           ${O.byDept.map((d) => `
             <div class="row between" style="margin:${d.dept === "College" ? "0" : "18px"} 0 2px"><span class="eyebrow">${esc(d.dept)}</span><span class="small mono"><b>${fmtPct(d.voted, d.eligible)}</b> <span class="faint">${fmtNum(d.voted)}/${fmtNum(d.eligible)}</span></span></div>
-            ${O.byCourse.filter((c) => c.dept === d.dept).map((c) => `
-            <a href="/admin/voters.html?course=${encodeURIComponent(c.code)}" style="display:block;color:inherit;text-decoration:none;padding:9px 0;border-bottom:1px solid var(--border-2)">
-              <div class="row between"><span><b>${esc(c.code)}</b> <span class="small muted">${esc(c.name)}</span></span><span class="small mono"><b>${fmtPct(c.voted, c.eligible)}</b> <span class="faint">${c.voted}/${c.eligible}</span></span></div>
-              <div class="bar" style="margin-top:7px"><span style="width:${pct(c.voted, c.eligible)}%"></span></div>
-            </a>`).join("")}`).join("")}
+            <div class="an-grid">${O.byCourse.filter((c) => c.dept === d.dept).map((c) => `
+            <a class="an-box" href="/admin/voters.html?course=${encodeURIComponent(c.code)}">
+              <span class="row between"><b>${esc(c.code)}</b><span class="small faint mono">${fmtNum(c.voted)}/${fmtNum(c.eligible)}</span></span>
+              <span class="small muted">${esc(c.name)}</span>
+              <span class="an-num">${fmtPct(c.voted, c.eligible)}</span>
+              <span class="bar"><span style="width:${pct(c.voted, c.eligible)}%"></span></span>
+            </a>`).join("")}</div>`).join("")}
         </div>
       </div>
       <div>
@@ -101,9 +103,10 @@ function render() {
           <div class="card-head"><h3>By level</h3></div>
           <div class="card-body">
             ${O.byDept.map((d) => `<div class="eyebrow" style="margin:${d.dept === "College" ? "0" : "14px"} 0 4px">${esc(d.dept)}</div>` +
-              O.byYear.filter((y) => y.dept === d.dept && y.eligible).map((y) => `<div style="padding:5px 0">
-              <div class="row between small"><b>${esc(y.label)}</b><span class="mono"><b>${fmtPct(y.voted, y.eligible)}</b> <span class="faint">${y.voted}/${y.eligible}</span></span></div>
-              <div class="bar green" style="margin-top:6px"><span style="width:${pct(y.voted, y.eligible)}%"></span></div></div>`).join("")).join("")}
+              `<div class="an-grid an-small">` + O.byYear.filter((y) => y.dept === d.dept && y.eligible).map((y) => `<div class="an-box">
+              <span class="row between"><b>${esc(y.label)}</b><span class="small faint mono">${fmtNum(y.voted)}/${fmtNum(y.eligible)}</span></span>
+              <span class="an-num">${fmtPct(y.voted, y.eligible)}</span>
+              <span class="bar green"><span style="width:${pct(y.voted, y.eligible)}%"></span></span></div>`).join("") + "</div>").join("")}
           </div>
         </div>
       </div>
@@ -130,14 +133,16 @@ function render() {
 
     <div class="card section">
       <div class="card-head"><h3>Results</h3><a class="btn btn-ghost btn-sm no-print" href="/admin/results.html">${icon("chart")} Full results</a></div>
-      <div style="overflow-x:auto"><table class="table">
-        <thead><tr><th>Position</th><th>${e.status === "Closed" ? "Winner" : "Leading"}</th><th>Party-list</th><th style="text-align:right">Votes</th><th style="width:28%">Share</th></tr></thead>
-        <tbody>${O.results.map((r) => { const W = r.candidates.filter((c) => standing(r, c)), many = (f) => W.map(f).join("<br>");
-          return `<tr><td><b>${esc(r.name)}</b><br><span class="small muted">${esc(r.scope)}${seatsNote(r)}</span></td>
-            <td>${W.length ? many((c) => esc(personName(c.name)) + (standing(r, c) === "tie" ? ' <span class="muted">(tied)</span>' : "")) : '<span class="muted">No votes yet</span>'}</td>
-            <td>${many((c) => partyTag(partyOf(O.partylists, c.partylistId)))}</td><td style="text-align:right">${W.length ? many((c) => fmtNum(c.votes)) : "–"}</td>
-            <td>${many((c) => `<div class="bar"><span style="width:${pct(c.votes, r.total)}%;background:var(--gold)"></span></div><span class="small muted">${fmtPct(c.votes, r.total)} of ${fmtNum(r.total)} ballots</span>`)}</td></tr>`; }).join("")}</tbody>
-      </table></div>
+      <div class="card-body"><div class="an-grid an-wide">${O.results.map((r) => { const W = r.candidates.filter((c) => standing(r, c));
+        return `<div class="an-box">
+          <span><b>${esc(r.name)}</b><br><span class="small muted">${esc(r.scope)}${seatsNote(r)}</span></span>
+          ${W.length ? W.map((c) => `<span class="an-win">
+            <span class="small muted">${standing(r, c) === "tie" ? "Tied" : e.status === "Closed" ? "Winner" : "Leading"}</span>
+            <span class="row between"><b>${esc(personName(c.name))}</b><b class="mono">${fmtNum(c.votes)}</b></span>
+            <span>${partyTag(partyOf(O.partylists, c.partylistId))}</span>
+            <span class="bar"><span style="width:${pct(c.votes, r.total)}%;background:var(--gold)"></span></span>
+            <span class="small muted">${fmtPct(c.votes, r.total)} of ${fmtNum(r.total)} ballots</span></span>`).join("") : '<span class="an-win muted">No votes yet</span>'}
+        </div>`; }).join("")}</div></div>
     </div>
   </div>`;
 }
