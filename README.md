@@ -1,4 +1,4 @@
-![image alt](https://github.com/brianpatanao123-maker/StiVoting-v29/blob/6c91ff5253cf9bdc1d9d01a405f6af21e172d57c/Lovote/lovote-logo-light-white-bg.png)
+![image alt](https://github.com/brianpatanao123-maker/StiVoting-v29/blob/85385c5b63710589c4da21a0989378354c7eacf1/lovote-logo-medium-small.png)
 ## About LoVote
 
 LoVote is a student election system for STI College. Students vote on
