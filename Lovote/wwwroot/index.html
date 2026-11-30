@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in to vote · STI Voting</title>
+  <link rel="icon" href="/img/favicon-64.png">
+  <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
+  <script src="/js/loader.js?v=56"></script>
+  <link rel="stylesheet" href="/css/app.css?v=56">
+</head>
+<body class="front">
+  <div class="anim-bg" aria-hidden="true"><i></i><i></i><i></i><b></b><b></b></div>
+
+  <header class="topbar"><div class="topbar-in">
+    <a class="brand" href="/" id="brand"></a>
+    <div class="center"><span class="title" id="etitle"></span><span id="estatus"></span></div>
+    <div class="user" id="toggle"></div>
+  </div></header>
+
+  <main class="front-main">
+    <div class="front-grid">
+      <section aria-label="About this election">
+        <div class="kicker-y" id="ename" data-enter="1">Student Council Election</div>
+        <div class="banner" id="banner" data-enter="2"><div class="slogan">BE FUTURE-READY.<br>BE STI.</div></div>
+        <p class="tagline-y" id="tagline" data-enter="3">Different ambitions. One community. Make your voice count.</p>
+        <div class="facts-strip" data-enter="4">
+          <div><small>School year</small><b id="sy">—</b></div>
+          <div><small>Election day</small><b id="day">—</b></div>
+          <div><small>Voting hours</small><b id="hours">—</b></div>
+        </div>
+        <div class="steps-inline" aria-label="How voting works">
+          <div class="step-card" data-enter="5"><div class="step-art"><svg class="art-id" viewBox="0 0 76 52" aria-hidden="true"><g class="card"><rect x="8" y="8" width="60" height="36" rx="5" fill="var(--surface)" stroke="var(--blue)" stroke-width="2"/><rect x="8" y="8" width="60" height="9" rx="4" fill="var(--blue)"/><circle cx="22" cy="30" r="6" fill="var(--yellow)"/><rect x="32" y="24" width="26" height="3.5" rx="1.5" fill="var(--faint)"/></g><circle class="dot" cx="36" cy="35" r="2.2" fill="var(--blue)"/><circle class="dot" cx="43" cy="35" r="2.2" fill="var(--blue)"/><circle class="dot" cx="50" cy="35" r="2.2" fill="var(--blue)"/><circle class="dot" cx="57" cy="35" r="2.2" fill="var(--blue)"/></svg></div><div><div class="step-head"><span class="n">1</span><b>Sign in</b></div><p>Use your Voter ID and the code from the election desk.</p></div></div>
+          <div class="step-card" data-enter="6"><div class="step-art"><svg class="art-pick" viewBox="0 0 76 52" aria-hidden="true"><rect x="10" y="6" width="56" height="40" rx="5" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5"/><rect x="17" y="14" width="10" height="10" rx="2.5" fill="none" stroke="var(--blue)" stroke-width="2"/><path class="tick" d="M19 19l3 3 5-6" fill="none" stroke="var(--blue)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><rect x="31" y="17" width="26" height="4" rx="2" fill="var(--faint)"/><rect x="17" y="30" width="10" height="10" rx="2.5" fill="none" stroke="var(--border)" stroke-width="2"/><rect x="31" y="33" width="20" height="4" rx="2" fill="var(--border)"/><path class="hand" d="M30 26l0 13 3.5-3.2 2.6 5.6 2.5-1.1-2.6-5.5 4.7-.3z" fill="var(--yellow)" stroke="#1d2733" stroke-width="1.2" stroke-linejoin="round"/></svg></div><div><div class="step-head"><span class="n">2</span><b>Choose your candidates</b></div><p>Pick one per position, or abstain. Review before you submit.</p></div></div>
+          <div class="step-card" data-enter="7"><div class="step-art"><svg class="art-ticket" viewBox="0 0 76 52" aria-hidden="true"><rect x="14" y="4" width="48" height="8" rx="3" fill="var(--blue)"/><g class="paper"><path d="M20 10h36v34l-4.5-3-4.5 3-4.5-3-4.5 3-4.5-3-4.5 3-4.5-3z" fill="var(--surface)" stroke="var(--blue)" stroke-width="1.6"/><rect x="25" y="17" width="26" height="4" rx="2" fill="var(--yellow)"/><rect x="25" y="25" width="18" height="3" rx="1.5" fill="var(--faint)"/><circle class="shine" cx="46" cy="32" r="5" fill="none" stroke="var(--gold)" stroke-width="2"/></g></svg></div><div><div class="step-head"><span class="n">3</span><b>Get your vote ticket</b></div><p>It shows that you voted, not who you voted for.</p></div></div>
+        </div>
+      </section>
+
+      <section class="signin-col" data-enter="2">
+        <div class="signin-card">
+          <span class="signin-logo" role="img" aria-label="LoVote"></span>
+          <div class="kicker-y">Your vote starts here</div>
+          <h1>Sign in to vote</h1>
+          <p class="muted">Enter your Voter ID and your voting code.</p>
+          <form id="login" class="stack" style="margin-top:20px" novalidate>
+            <div id="err" class="alert alert-error hidden" role="alert"></div>
+            <div class="field">
+              <label for="sn">Voter ID</label>
+              <div class="input-wrap">
+                <input class="input mono" id="sn" name="studentNo" inputmode="numeric" autocomplete="username" maxlength="11" value="02000" placeholder="02000" required pattern="\d{11}" aria-describedby="snHint">
+                <span class="icon-btn" aria-hidden="true" id="snIco"></span>
+              </div>
+              <span class="hint" id="snHint">Starts with 02000 — type the rest of your 11-digit Voter ID.</span>
+            </div>
+            <div class="field">
+              <label for="code">Voting code</label>
+              <div class="input-wrap">
+                <input class="input mono" id="code" name="code" type="password" autocomplete="current-password" maxlength="20" placeholder="Enter your voting code" required aria-describedby="codeHint">
+                <button type="button" class="icon-btn" id="eye" aria-label="Show code"></button>
+              </div>
+              <span class="hint" id="codeHint">This is your election code, not your eLMS or campus account password.</span>
+            </div>
+            <div class="row between small"><span class="muted">Don't have your code?</span><a href="#" id="where">Where do I get it?</a></div>
+            <button class="btn btn-go" id="go">Sign in to vote <span id="goIcon"></span></button>
+          </form>
+          <div class="trust" style="margin-top:16px"><span id="shield"></span><span>One student, one ballot. Your selections are private. Administrators can see whether you voted, never who you voted for.</span></div>
+          <div class="school"><b id="campus">STI College</b>Student Electoral Commission<br>One student. One ballot. Your choice matters.</div>
+        </div>
+      </section>
+    </div>
+
+  </main>
+  <footer class="front-foot"><span>© <span id="yr">2026</span> STI · Student Electoral Commission</span><b>BE FUTURE-READY. BE STI.</b></footer>
+
+<script src="/vendor/gsap.min.js"></script>
+<script src="/vendor/lenis.min.js"></script>
+<script src="/js/app.js?v=56"></script>
+<script>
+  $("#brand").href = HOME;
+  $("#brand").innerHTML = brand("Student Electoral Commission");
+  $("#toggle").innerHTML = themeToggle();
+  $("#snIco").innerHTML = icon("user");
+  $("#shield").innerHTML = icon("shield");
+  $("#goIcon").outerHTML = icon("arrow");
+  $("#yr").textContent = new Date().getFullYear();
+  smoothScroll();
+  enterTimeline();
+
+  const eye = $("#eye"), code = $("#code"), snIn = $("#sn");
+  eye.innerHTML = icon("eye");
+  eye.onclick = () => {
+    const show = code.type === "password";
+    code.type = show ? "text" : "password";
+    eye.innerHTML = icon(show ? "eyeOff" : "eye");
+    eye.setAttribute("aria-label", show ? "Hide code" : "Show code");
+  };
+  $("#where").onclick = (e) => { e.preventDefault(); toast("Go to the election desk and bring your school ID."); };
+  // Voter ID: digits only.
+  snIn.addEventListener("input", () => (snIn.value = snIn.value.replace(/\D/g, "").slice(0, 11)));
+  snIn.addEventListener("focus", () => setTimeout(() => snIn.setSelectionRange(snIn.value.length, snIn.value.length), 0));
+  // Voting code: capitals, letters, numbers and a dash only.
+  code.addEventListener("input", () => { code.value = code.value.toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 20); });
+
+  // Banner and tagline come from Settings → Appearance.
+  Site.load().then((s) => {
+    const b = $("#banner"), img = new Image();
+    img.alt = ""; img.onload = () => { b.prepend(img); requestAnimationFrame(() => b.classList.add("ready")); };
+    img.src = s.banner || "/img/banner.jpg";
+    if (s.tagline) $("#tagline").textContent = s.tagline;
+  });
+
+  api("/api/public/election").then((e) => {
+    $("#etitle").textContent = `${e.name} · ${e.schoolYear}`;
+    $("#estatus").innerHTML = statusPill(e.status);
+    $("#ename").textContent = e.name;
+    $("#campus").textContent = e.campus || "STI College";
+    $("#sy").textContent = e.schoolYear;
+    $("#day").textContent = fmtDate(e.date);
+    $("#hours").textContent = `${fmtTime(e.opens)} – ${fmtTime(e.closes)}`;
+  }).catch(() => {});
+
+  const showErr = (m) => {
+    const err = $("#err");
+    err.textContent = m; err.classList.remove("hidden");
+    err.animate?.([{ transform: "translateX(0)" }, { transform: "translateX(-6px)" }, { transform: "translateX(6px)" }, { transform: "translateX(0)" }], { duration: 300 });
+  };
+  $("#login").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    $("#err").classList.add("hidden");
+    const sn = snIn.value.trim(), c = code.value.trim();
+    if (!/^\d{11}$/.test(sn)) { snIn.focus(); return showErr("Enter your full 11-digit Voter ID."); }
+    if (c.length < 6) { code.focus(); return showErr("Enter your voting code (at least 6 characters)."); }
+    const done = busy($("#go"), "Signing in");
+    try {
+      const r = await api("/api/voter/login", { body: { studentNo: sn, code: c } });
+      sessionStorage.removeItem("sti-ballot");
+      window.StiLoader?.next();
+      location.href = r.hasVoted ? "/receipt.html" : "/ballot.html";
+    } catch (e) { showErr(e.message); done(); }
+  });
+</script>
+</body>
+</html>

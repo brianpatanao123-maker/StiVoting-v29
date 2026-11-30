@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Overview · STI Voting Admin</title>
+  <link rel="icon" href="/img/favicon-64.png">
+  <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
+  <script src="/js/loader.js?v=56"></script>
+  <link rel="stylesheet" href="/css/app.css?v=56">
+</head>
+<body>
+<script src="/js/app.js?v=56"></script>
+<script>
+let O;
+
+(async function () {
+  if (!(await adminShell("overview", "Overview"))) return;
+  await load();
+  window._timer = refreshTimer("#tick", 30, load);
+  if (location.hash === "#turnout") setTimeout(() => $("#turnout")?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth" }), 250);
+})();
+
+async function load(quiet) {
+  try {
+    const before = O ? O.voted : null;
+    O = await api("/api/admin/overview");
+    if (quiet) {
+      // Live refresh: update without replaying the animations, but make new votes "bump".
+      const keepY = scrollY;
+      document.body.classList.add("no-anim");
+      render();
+      $$("[data-count]").forEach((el) => { el.dataset.counted = "1"; el.textContent = Number(el.dataset.count).toLocaleString() + (el.dataset.suffix || ""); });
+      $$(".ring .value").forEach((c) => c.style.strokeDashoffset = c.dataset.offset);
+      scrollTo(0, keepY);
+      requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.remove("no-anim")));
+      if (before !== null && O.voted > before) $$(".stat .js-voted, .stat .js-notvoted, .stat .js-turnout").forEach((el) => { el.classList.remove("bump"); void el.offsetWidth; el.classList.add("bump"); });
+    } else {
+      render();
+      reveal($("#content"));
+      requestAnimationFrame(() => requestAnimationFrame(() => $$(".ring .value").forEach((c) => c.style.strokeDashoffset = c.dataset.offset)));
+    }
+  }
+  catch (e) { if (e.status === 401) location.href = "/admin/login.html"; else toast(e.message, "error"); }
+}
+
+function heatColor(r) {
+  // 0% → pale, 100% → STI blue. Mixed with the surface so it works in dark mode too.
+  const a = Math.max(0.08, Math.min(1, r));
+  return `background:color-mix(in srgb, var(--blue) ${Math.round(a * 100)}%, var(--surface));color:${a > .5 ? "#fff" : "var(--text)"}`;
+}
+
+function render() {
+  const e = O.election, notVoted = O.eligible - O.voted;
+  // Voting follows the schedule (Settings → Election). From here an admin can only end it early.
+  // Opening and reopening voting is done from the Homepage or Election; here an admin can only end it early.
+  const statusBtn = e.status === "Open" ? `<button class="btn btn-danger" onclick="setVoting('close')">${icon("lock")} Close voting</button>` : "";
+
+  $("#content").innerHTML = printReport() + `<div class="screen-only">
+    <div class="page-head stacked">
+      <div class="grow">
+        <h1>${esc(e.name)}</h1>
+        <p class="muted">${esc(e.schoolYear)}, ${esc(fmtDate(e.date))}, ${esc(fmtTime(e.opens))} to ${esc(fmtTime(e.closes))}</p>
+      </div>
+      <div class="row wrap no-print">
+        ${statusPill(e.status)}
+        <span class="refresh-tick" id="tick"><span data-left>Next update in 30s</span><i></i></span>
+        <button class="btn btn-ghost btn-sm" onclick="window._timer ? window._timer() : load()">${icon("refresh")} Refresh</button>
+        <a class="btn btn-ghost btn-sm" href="/admin/results.html">${icon("chart")} Results</a>
+        ${statusBtn}
+        <button class="btn btn-primary" onclick="window.print()">${icon("print")} Print summary</button>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="card stat"><small>Eligible voters</small><b data-count="${O.eligible}">${fmtNum(O.eligible)}</b><div class="sub">${O.byDept.map((d) => `${fmtNum(d.eligible)} ${d.dept === "College" ? "College" : "JHS/SHS"}`).join(" · ")}</div></div>
+      <div class="card stat hl"><small>Voted</small><b class="js-voted" data-count="${O.voted}">${fmtNum(O.voted)}</b><div class="sub">Verified ballot submissions</div></div>
+      <div class="card stat"><small>Not voted</small><b class="js-notvoted" data-count="${notVoted}">${fmtNum(notVoted)}</b><div class="sub">Yet to participate</div></div>
+      <div class="card stat"><div class="row between" style="align-items:center">
+        <div><small>Voter turnout</small><b class="js-turnout" style="color:var(--green)" data-count="${pct(O.voted, O.eligible).toFixed(1)}" data-decimals="1" data-suffix="%">${fmtPct(O.voted, O.eligible)}</b><div class="sub">${fmtNum(O.voted)} of ${fmtNum(O.eligible)}</div></div>
+        ${(() => { const r = 26, len = 2 * Math.PI * r, off = len * (1 - pct(O.voted, O.eligible) / 100);
+          return `<svg class="ring" viewBox="0 0 64 64" aria-hidden="true"><circle class="track" cx="32" cy="32" r="${r}"/><circle class="value" cx="32" cy="32" r="${r}" stroke-dasharray="${len.toFixed(1)}" style="stroke-dashoffset:${len.toFixed(1)}" data-offset="${off.toFixed(1)}"/></svg>`; })()}
+      </div></div>
+    </div>
+
+    <div class="stack-v section">
+      <div class="card" id="turnout" style="scroll-margin-top:90px">
+        <div class="card-head"><h3>Turnout by program</h3><a class="small no-print" href="/admin/voters.html">Voter register</a></div>
+        <div class="card-body">
+          ${O.byDept.map((d) => `
+            <div class="row between" style="margin:${d.dept === "College" ? "0" : "18px"} 0 2px"><span class="eyebrow">${esc(d.dept)}</span><span class="small mono"><b>${fmtPct(d.voted, d.eligible)}</b> <span class="faint">${fmtNum(d.voted)}/${fmtNum(d.eligible)}</span></span></div>
+            ${O.byCourse.filter((c) => c.dept === d.dept).map((c) => `
+            <a href="/admin/voters.html?course=${encodeURIComponent(c.code)}" style="display:block;color:inherit;text-decoration:none;padding:9px 0;border-bottom:1px solid var(--border-2)">
+              <div class="row between"><span><b>${esc(c.code)}</b> <span class="small muted">${esc(c.name)}</span></span><span class="small mono"><b>${fmtPct(c.voted, c.eligible)}</b> <span class="faint">${c.voted}/${c.eligible}</span></span></div>
+              <div class="bar" style="margin-top:7px"><span style="width:${pct(c.voted, c.eligible)}%"></span></div>
+            </a>`).join("")}`).join("")}
+        </div>
+      </div>
+      <div>
+        <div class="card">
+          <div class="card-head"><h3>By level</h3></div>
+          <div class="card-body">
+            ${O.byDept.map((d) => `<div class="eyebrow" style="margin:${d.dept === "College" ? "0" : "14px"} 0 4px">${esc(d.dept)}</div>` +
+              O.byYear.filter((y) => y.dept === d.dept && y.eligible).map((y) => `<div style="padding:5px 0">
+              <div class="row between small"><b>${esc(y.label)}</b><span class="mono"><b>${fmtPct(y.voted, y.eligible)}</b> <span class="faint">${y.voted}/${y.eligible}</span></span></div>
+              <div class="bar green" style="margin-top:6px"><span style="width:${pct(y.voted, y.eligible)}%"></span></div></div>`).join("")).join("")}
+          </div>
+        </div>
+      </div>
+    </div>
+
+    ${O.byDept.map((d) => {
+      const progs = O.byCourse.filter((c) => c.dept === d.dept);
+      const levels = [...new Set(progs.flatMap((c) => c.years.map((y) => y.year)))].sort((a, b) => a - b);
+      return `<div class="card section">
+      <div class="card-head"><h3>${esc(d.dept)} participation by program &amp; level</h3><span class="small muted no-print">Click a cell to see those voters</span></div>
+      <div class="card-body" style="overflow-x:auto">
+        <table class="heat" style="min-width:${180 + levels.length * 90}px">
+          <thead><tr><th>Program</th>${levels.map((l) => `<th>${yearLabel(l)}</th>`).join("")}<th>All</th></tr></thead>
+          <tbody>${progs.map((c) => `<tr><td>${esc(c.code)}</td>${levels.map((l) => {
+              const y = c.years.find((x) => x.year === l);
+              if (!y || !y.eligible) return `<td style="background:var(--surface-2);color:var(--faint);cursor:default">—</td>`;
+              return `<td style="${heatColor(y.voted / y.eligible)}" onclick="location.href='/admin/voters.html?course=${encodeURIComponent(c.code)}&year=${y.year}'" title="${esc(c.code)} ${yearLabel(y.year)}: ${y.voted} of ${y.eligible} voted">${fmtPct(y.voted, y.eligible)}<small>${y.voted}/${y.eligible}</small></td>`;
+            }).join("")}
+            <td style="${heatColor(c.eligible ? c.voted / c.eligible : 0)}" onclick="location.href='/admin/voters.html?course=${encodeURIComponent(c.code)}'">${fmtPct(c.voted, c.eligible)}<small>${c.voted}/${c.eligible}</small></td></tr>`).join("")}</tbody>
+        </table>
+      </div>
+    </div>`;
+    }).join("")}
+
+    <div class="card section">
+      <div class="card-head"><h3>Results</h3><a class="btn btn-ghost btn-sm no-print" href="/admin/results.html">${icon("chart")} Full results</a></div>
+      <div style="overflow-x:auto"><table class="table">
+        <thead><tr><th>Position</th><th>${e.status === "Closed" ? "Winner" : "Leading"}</th><th>Party-list</th><th style="text-align:right">Votes</th><th style="width:28%">Share</th></tr></thead>
+        <tbody>${O.results.map((r) => { const W = r.candidates.filter((c) => standing(r, c)), many = (f) => W.map(f).join("<br>");
+          return `<tr><td><b>${esc(r.name)}</b><br><span class="small muted">${esc(r.scope)}${seatsNote(r)}</span></td>
+            <td>${W.length ? many((c) => esc(personName(c.name)) + (standing(r, c) === "tie" ? ' <span class="muted">(tied)</span>' : "")) : '<span class="muted">No votes yet</span>'}</td>
+            <td>${many((c) => partyTag(partyOf(O.partylists, c.partylistId)))}</td><td style="text-align:right">${W.length ? many((c) => fmtNum(c.votes)) : "–"}</td>
+            <td>${many((c) => `<div class="bar"><span style="width:${pct(c.votes, r.total)}%;background:var(--gold)"></span></div><span class="small muted">${fmtPct(c.votes, r.total)} of ${fmtNum(r.total)} ballots</span>`)}</td></tr>`; }).join("")}</tbody>
+      </table></div>
+    </div>
+  </div>`;
+}
+
+// Printed summary: plain tables, laid out for paper.
+function printReport() {
+  const e = O.election, row = (cells, cls = "") => `<tr class="${cls}">${cells.map(([v, n]) => `<td${n ? ' class="n"' : ""}>${v}</td>`).join("")}</tr>`;
+  return `<div class="print-report report">
+    <h1>${esc(e.name)} — voting summary</h1>
+    <p class="meta">${esc(e.campus)} · ${esc(e.schoolYear)} · Election day ${esc(fmtDate(e.date))}, ${esc(fmtTime(e.opens))}–${esc(fmtTime(e.closes))} · Status: ${esc(e.status)} · Printed ${esc(new Date().toLocaleString())}</p>
+
+    <h2>1. Turnout</h2>
+    <table><thead><tr><th>Group</th><th class="n">Eligible</th><th class="n">Voted</th><th class="n">Not voted</th><th class="n">Turnout</th></tr></thead><tbody>
+      ${O.byDept.map((d) => row([[esc(d.dept)], [fmtNum(d.eligible), 1], [fmtNum(d.voted), 1], [fmtNum(d.eligible - d.voted), 1], [fmtPct(d.voted, d.eligible), 1]])).join("")}
+      ${row([["<b>All students</b>"], [`<b>${fmtNum(O.eligible)}</b>`, 1], [`<b>${fmtNum(O.voted)}</b>`, 1], [`<b>${fmtNum(O.eligible - O.voted)}</b>`, 1], [`<b>${fmtPct(O.voted, O.eligible)}</b>`, 1]])}
+    </tbody></table>
+
+    <h2>2. Turnout by program and level</h2>
+    <table><thead><tr><th>Department</th><th>Program</th><th>Level</th><th class="n">Eligible</th><th class="n">Voted</th><th class="n">Turnout</th></tr></thead><tbody>
+      ${O.byCourse.flatMap((c) => c.years.filter((y) => y.eligible).map((y, i) => row([[i ? "" : esc(c.dept)], [i ? "" : `${esc(c.code)} — ${esc(c.name)}`], [yearLabel(y.year)], [fmtNum(y.eligible), 1], [fmtNum(y.voted), 1], [fmtPct(y.voted, y.eligible), 1]]))).join("")}
+    </tbody></table>
+
+    <h2>3. Results by position</h2>
+    <table><thead><tr><th>Position</th><th>Rank</th><th>Candidate</th><th>Party-list</th><th class="n">Votes</th><th class="n">Share</th></tr></thead><tbody>
+      ${O.results.map((r) => {
+        let rank = 0, prev = -1;
+        const rows = r.candidates.map((c, i) => { if (c.votes !== prev) { rank = i + 1; prev = c.votes; }
+          return row([[i ? "" : `<b>${esc(r.name)}</b><br>${esc(r.scope)}${seatsNote(r)}`], [rank], [esc(personName(c.name))], [esc(partyOf(O.partylists, c.partylistId).name)], [fmtNum(c.votes), 1], [fmtPct(c.votes, r.total), 1]], standing(r, c) === "win" ? "win" : ""); });
+        rows.push(row([[r.candidates.length ? "" : `<b>${esc(r.name)}</b>`], ["–"], ["Abstained"], [""], [fmtNum(r.abstain), 1], [fmtPct(r.abstain, r.total), 1]]));
+        return rows.join("");
+      }).join("")}
+    </tbody></table>
+    <p class="meta" style="margin-top:14px">Results are vote totals only; no ballot is linked to a voter. Shares are out of all ballots for that position, abstentions included.</p>
+    <p class="meta" style="margin-top:28px">Prepared by: ______________________ &nbsp;&nbsp; Checked by: ______________________ &nbsp;&nbsp; Date: ____________</p>
+  </div>`;
+}
+
+async function setVoting(action) {
+  const close = action === "close", reopen = O.election.status === "Closed";
+  const ok = await confirmModal(close ? "Close voting?" : reopen ? "Reopen voting?" : "Open voting?",
+    close ? "Students won't be able to submit ballots until you reopen voting." : "Students will be able to sign in and vote. The ballot is locked while voting is open.",
+    close ? "Close voting" : reopen ? "Reopen voting" : "Open voting", close);
+  if (!ok) return;
+  try { await api(`/api/admin/election/${action}`, { method: "POST" }); toast(close ? "Voting closed." : "Voting is open.", "ok"); location.reload(); }
+  catch (e) { toast(e.message, "error"); }
+}
+</script>
+</body>
+</html>

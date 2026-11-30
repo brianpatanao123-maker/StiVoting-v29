@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Choose candidates · STI Voting</title>
+  <link rel="icon" href="/img/favicon-64.png">
+  <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
+  <script src="/js/loader.js?v=56"></script>
+  <link rel="stylesheet" href="/css/app.css?v=56">
+</head>
+<body>
+  <div id="top"></div>
+  <main class="page" id="page"></main>
+  <div id="foot"></div>
+
+<script src="/vendor/lenis.min.js"></script>
+<script src="/js/app.js?v=56"></script>
+<script>smoothScroll();</script>
+<script>
+let B, sel = {}, filter = "all";
+const KEY = "sti-ballot";
+// Voting view (Settings → Appearance): "scroll" = all positions on one page, "paged" = Previous / Next.
+// Phones and small screens always get Scroll.
+const WIDE = matchMedia("(min-width: 1100px)");
+let SITE = {}, view = "scroll", cur = 0;
+const pickView = () => (SITE.ballotView === "paged" && WIDE.matches ? "paged" : "scroll");
+// Positions with several winners (e.g. 2 Peace Officers) use checkboxes and keep a list of picks in sel.
+const pickType = (p) => (p.seats > 1 ? "checkbox" : "radio");
+const pickHint = (p) => (p.seats > 1 ? `Select up to ${p.seats} or abstain` : "Select one or abstain");
+
+Site.load().then((x) => idleSignOut(x.voterIdleMinutes || 5));
+$("#page").innerHTML = skeleton("ballot");
+(async function init() {
+  try { B = await api("/api/voter/ballot"); }
+  catch (e) { location.href = HOME; return; }
+  if (B.voter.hasVoted) { location.href = "/receipt.html"; return; }
+  try { sel = JSON.parse(sessionStorage.getItem(KEY) || "{}"); } catch { sel = {}; }
+  // Keep only selections that still match this ballot.
+  const valid = {};
+  B.positions.forEach((p) => {
+    const s = sel[p.id], ok = (id) => p.candidates.some((c) => c.id === id);
+    if (s === "abstain") valid[p.id] = s;
+    else if (p.seats > 1) { const ids = [].concat(s ?? []).filter(ok).slice(0, p.seats); if (ids.length) valid[p.id] = ids; }
+    else if (ok(s)) valid[p.id] = s;
+  });
+  sel = valid;
+  $("#top").innerHTML = voterTopbar(B.election, B.voter);
+  $("#foot").innerHTML = footer();
+  SITE = await Site.load();
+  view = pickView();
+  WIDE.addEventListener("change", () => { const v = pickView(); if (v !== view) { view = v; render(); } });
+  render();
+})();
+
+function render() {
+  document.body.classList.toggle("pg-mode", view === "paged");   // Previous / Next uses the full screen width
+  $("#page").style.zoom = "";
+  if (view === "paged") return renderPaged();
+  const officers = B.positions.filter((p) => p.type === "Officer");
+  const reps = B.positions.filter((p) => p.type !== "Officer");
+  const v = B.voter;
+  let n = 0;
+  const posHtml = (p) => {
+    n++;
+    return `<section class="card position" id="pos-${p.id}" aria-labelledby="h-${p.id}">
+      <div class="position-head">
+        <span class="num">${n}</span>
+        <div class="grow"><h2 id="h-${p.id}">${esc(p.name)}</h2><p class="small muted">${esc(p.type)} · ${esc(p.scope)} · ${pickHint(p)}</p></div>
+        <span class="pill" data-status="${p.id}"></span>
+      </div>
+      <div class="cand-grid" role="${p.seats > 1 ? "group" : "radiogroup"}" aria-labelledby="h-${p.id}">
+        ${p.candidates.map((c) => {
+          const pl = partyOf(B.partylists, c.partylistId);
+          return `<label class="cand" data-pos="${p.id}" data-val="${c.id}" data-party="${c.partylistId ?? "ind"}">
+            <input type="${pickType(p)}" name="p${p.id}" value="${c.id}">
+            ${avatar(c.name, c.photo, pl.color)}
+            <span class="info">
+              <span class="name">${esc(personName(c.name))}</span>
+              <span class="meta" style="display:block">${esc(c.course)} · ${esc(yearLabel(c.year))} · ${esc(secLabel(c.section))}</span>
+              ${partyTag(pl)}
+              ${c.platform ? `<span class="platform">${esc(c.platform)}</span>` : ""}
+            </span>
+            <span class="radio" aria-hidden="true"></span>
+          </label>`;
+        }).join("")}
+      </div>
+      <label class="abstain" data-pos="${p.id}" data-val="abstain">
+        <input type="${pickType(p)}" name="p${p.id}" value="abstain">
+        <span class="radio" aria-hidden="true"></span>
+        <span><b>Abstain</b> — I choose not to vote for this position.</span>
+      </label>
+    </section>`;
+  };
+
+  $("#page").innerHTML = `
+    ${stepper(1)}
+    <div class="page-head">
+      <div class="grow">
+        <h1>Your ballot</h1>
+        <p class="muted" style="margin-top:6px">Pick one candidate for each position, or choose Abstain. You'll see everything again before you submit.</p>
+      </div>
+    </div>
+
+    <div class="card card-pad" style="margin-bottom:18px;padding:14px 16px">
+      <div class="row wrap" style="gap:12px">
+        <span class="small muted" style="font-weight:600">Browse by party-list</span>
+        <div class="chips grow" id="chips"></div>
+      </div>
+    </div>
+
+    <div class="ballot-layout">
+      <aside class="nav-col sticky-col" aria-label="Positions">
+        <nav class="pos-nav" id="posnav">
+          <div class="group-label">${esc(v.dept)} officers</div>
+          ${officers.map(navItem).join("")}
+          ${reps.length ? `<div class="group-label">${esc(v.course)} representative</div>${reps.map(navItem).join("")}` : ""}
+        </nav>
+      </aside>
+
+      <div>
+        <h3 class="eyebrow" style="margin:0 0 10px">${esc(v.dept)} officers · ${v.dept === "College" ? "all college programs" : "all JHS &amp; SHS students"}</h3>
+        ${officers.map(posHtml).join("")}
+        ${reps.length ? `<h3 class="eyebrow" style="margin:26px 0 10px">${esc(v.courseName)} · your course only</h3>${reps.map(posHtml).join("")}` : ""}
+        <div class="row between wrap desktop-only" style="margin-top:20px">
+          <span class="small muted" id="countText"></span>
+          <button class="btn btn-primary" id="reviewBtn2">Review my ballot ${icon("arrow")}</button>
+        </div>
+      </div>
+
+      <aside class="side-col">
+        <div class="card card-pad profile">
+          <div class="eyebrow">Your voter profile</div>
+          <div class="big" style="margin-top:8px">${esc(personName(v.name))}</div>
+          <div class="mono muted small">${esc(v.studentNo)}</div>
+          <dl class="kv" style="margin-top:14px">
+            <dt>Department</dt><dd>${esc(v.dept)}</dd>
+            <dt>Program</dt><dd>${esc(v.course)}</dd>
+            <dt>Level</dt><dd>${esc(v.yearLabel)}</dd>
+            <dt>${v.dept === "College" ? "Block" : "Section"}</dt><dd>${esc(v.section)}</dd>
+            <dt>School year</dt><dd>${esc(B.election.schoolYear)}</dd>
+          </dl>
+          <p class="small muted" style="margin-top:12px">Your ballot has the ${esc(v.dept)} officers plus the ${esc(v.course)} representative.</p>
+        </div>
+
+        <div class="card card-pad party-panel" style="margin-top:14px">
+          <div class="row between"><h3>Party-lists</h3><span class="small muted">tap to highlight</span></div>
+          <div style="margin-top:12px" id="parties"></div>
+        </div>
+
+        <div class="sticky-progress">
+          <div class="card card-pad desktop-only">
+            <div class="row between"><div><h3>Ballot progress</h3><b class="mono small" id="progNum" style="color:var(--green)"></b></div><div class="prog-ring" id="progRing" aria-hidden="true"><b id="progPct">0%</b></div></div>
+            <div class="bar green thick" style="margin-top:12px"><span id="progBar"></span></div>
+            <button class="btn btn-primary btn-block" id="reviewBtn" style="margin-top:16px">Review my ballot ${icon("arrow")}</button>
+          </div>
+          <div class="alert alert-info" style="margin-top:14px">${icon("lock")}<span><b>Your choice stays yours.</b><br>Your receipt confirms participation only, never your selections.</span></div>
+        </div>
+      </aside>
+    </div>
+
+    <div class="mobile-bar">
+      <div class="grow"><div class="small"><b id="mProg"></b> positions complete</div><div class="bar green" style="margin-top:6px"><span id="mBar"></span></div></div>
+      <button class="btn btn-primary" id="reviewBtn3">Review ${icon("arrow")}</button>
+    </div>`;
+
+  wireCommon();
+  scrollSpy();
+  reveal($("#page"));
+}
+
+// Party-list chips and cards, choices, review buttons: the same in both views.
+function wireCommon() {
+  const parties = [...B.partylists, { id: "ind", name: "Independent", short: "IND", color: INDEPENDENT.color, motto: "Not affiliated with a party-list", members: B.independents }]
+    .filter((p) => p.members > 0);
+  const total = B.positions.reduce((a, p) => a + p.candidates.length, 0);
+  $("#chips").innerHTML = `<button class="chip" data-f="all" aria-pressed="true">All candidates <span class="count">${total}</span></button>` +
+    parties.map((p) => `<button class="chip" data-f="${p.id}" aria-pressed="false">${p.logo ? partyLogo(p) : `<span class="party-dot" style="--c:${esc(p.color)}"></span>`}${esc(p.name)}<span class="count">${p.members}</span></button>`).join("");
+  $("#parties").innerHTML = parties.map((p) => `<button class="party-card" data-f="${p.id}" aria-pressed="false" style="--c:${esc(p.color)}">
+      ${p.logo ? `<img class="swatch" src="${esc(p.logo)}" alt="" style="object-fit:cover;background:#fff">` : `<span class="swatch">${esc((p.short || p.name).slice(0, 2))}</span>`}
+      <span class="grow"><span class="t" style="display:block">${esc(p.name)}</span><span class="d" style="display:block">${esc(p.motto || "")}</span></span>
+      <span class="pill">${p.members}</span></button>`).join("");
+  if (!parties.length) { $("#chips").closest(".pg-filter, .card").classList.add("hidden"); $("#parties").closest(".card").classList.add("hidden"); }
+  $$("[data-f]").forEach((b) => (b.onclick = () => setFilter(filter === b.dataset.f && b.dataset.f !== "all" ? "all" : b.dataset.f)));
+
+  // Restore + wire selections
+  $$(".cand, .pg-cand, .abstain").forEach((el) => {
+    const input = $("input", el);
+    const pos = el.dataset.pos, p = B.positions.find((x) => String(x.id) === pos);
+    if ([].concat(sel[pos] ?? []).map(String).includes(el.dataset.val)) input.checked = true;
+    input.addEventListener("change", () => {
+      if (p.seats > 1) {
+        // Abstain clears the picks; a pick clears Abstain; never more than p.seats picks.
+        const group = $$(`input[name="p${pos}"]`), ab = group.find((i) => i.value === "abstain");
+        if (input === ab) { if (ab.checked) group.forEach((i) => i !== ab && (i.checked = false)); }
+        else ab.checked = false;
+        const ids = group.filter((i) => i.checked && i !== ab).map((i) => Number(i.value));
+        if (ids.length > p.seats) { input.checked = false; ids.pop(); toast(`You can pick up to ${p.seats} for ${p.name}.`, "error"); }
+        if (ab.checked) sel[pos] = "abstain"; else if (ids.length) sel[pos] = ids; else delete sel[pos];
+      } else sel[pos] = el.dataset.val === "abstain" ? "abstain" : Number(el.dataset.val);
+      sessionStorage.setItem(KEY, JSON.stringify(sel));
+      update();
+    });
+  });
+  ["#reviewBtn", "#reviewBtn2", "#reviewBtn3"].forEach((id) => { const b = $(id); if (b) b.onclick = goReview; });
+  update();
+}
+
+// ---------------- Previous / Next view (desktop design) ----------------
+// One position at a time in a panel: positions and party filter on the left, big candidate cards
+// in the middle, Previous / Next under the panel. Choices, filters and progress work as in Scroll.
+function renderPaged() {
+  const officers = B.positions.filter((p) => p.type === "Officer");
+  const reps = B.positions.filter((p) => p.type !== "Officer");
+  const v = B.voter;
+  const posHtml = (p) => `<section class="pg-pos" id="pos-${p.id}" aria-labelledby="h-${p.id}" hidden>
+      <div class="pg-pos-head">
+        <div class="grow"><h2 id="h-${p.id}">${esc(p.name)}</h2><p class="small muted">${esc(p.type)} · ${esc(p.scope)} · ${pickHint(p)}</p></div>
+        <span class="pill" data-status="${p.id}"></span>
+      </div>
+      <div class="pg-cands" role="${p.seats > 1 ? "group" : "radiogroup"}" aria-labelledby="h-${p.id}">
+        ${p.candidates.map((c) => {
+          const pl = partyOf(B.partylists, c.partylistId);
+          return `<label class="pg-cand" data-pos="${p.id}" data-val="${c.id}" data-party="${c.partylistId ?? "ind"}">
+            <input type="${pickType(p)}" name="p${p.id}" value="${c.id}">
+            <span class="pg-photo"><img src="${esc(c.photo || "/img/avatar-default.svg")}" alt="" onerror="this.onerror=null;this.src='/img/avatar-default.svg'"></span>
+            <span class="pg-info">
+              <span class="name">${esc(personName(c.name))}</span>
+              <span class="meta">${esc(c.course)} · ${esc(yearLabel(c.year))} · ${esc(secLabel(c.section))}</span>
+              ${partyTag(pl)}
+              ${c.platform ? `<span class="platform">${esc(c.platform)}</span>` : ""}
+              <span class="radio" aria-hidden="true"></span>
+              <span class="pg-voted" aria-hidden="true">VOTED</span>
+            </span>
+          </label>`;
+        }).join("")}
+      </div>
+      <label class="abstain" data-pos="${p.id}" data-val="abstain">
+        <input type="${pickType(p)}" name="p${p.id}" value="abstain">
+        <span class="radio" aria-hidden="true"></span>
+        <span><b>Abstain</b> — I choose not to vote for this position.</span>
+      </label>
+    </section>`;
+
+  $("#page").innerHTML = `
+    ${stepper(1)}
+    <div class="pg-layout">
+      <div class="pg-main">
+    <div class="page-head pg-head">
+      <div class="grow">
+        <h1>Your ballot</h1>
+        <p class="muted" style="margin-top:6px">Pick one candidate for each position, or choose Abstain. You'll see everything again before you submit.</p>
+      </div>
+      <span class="eyebrow" id="pgGroup"></span>
+    </div>
+        <div class="card pg-panel">
+          <aside class="pg-left">
+            <nav class="pos-nav pg-nav" id="posnav" aria-label="Positions">
+              <div class="group-label">${esc(v.dept)} officers</div>
+              ${officers.map(navItem).join("")}
+              ${reps.length ? `<div class="group-label">${esc(v.course)} representative</div>${reps.map(navItem).join("")}` : ""}
+            </nav>
+            <div class="pg-filter">
+              <div class="small muted" style="font-weight:600">Browse by party-list</div>
+              <div class="pg-chips" id="chips"></div>
+            </div>
+          </aside>
+          <div class="pg-stage" id="stage" aria-live="polite">${B.positions.map(posHtml).join("")}</div>
+        </div>
+        <div class="pg-pager">
+          <button class="btn btn-primary" id="pgPrev">${icon("arrow")} Previous</button>
+          <button class="btn btn-primary" id="pgNext">Next ${icon("arrow")}</button>
+        </div>
+      </div>
+
+      <aside class="side-col pg-side">
+        <div class="card card-pad profile">
+          <div class="eyebrow">Your voter profile</div>
+          <div class="big" style="margin-top:8px">${esc(personName(v.name))}</div>
+          <div class="mono muted small">${esc(v.studentNo)}</div>
+          <dl class="kv" style="margin-top:14px">
+            <dt>Department</dt><dd>${esc(v.dept)}</dd>
+            <dt>Program</dt><dd>${esc(v.course)}</dd>
+            <dt>Level</dt><dd>${esc(v.yearLabel)}</dd>
+            <dt>${v.dept === "College" ? "Block" : "Section"}</dt><dd>${esc(v.section)}</dd>
+            <dt>School year</dt><dd>${esc(B.election.schoolYear)}</dd>
+          </dl>
+          <p class="small muted" style="margin-top:12px">Your ballot has the ${esc(v.dept)} officers plus the ${esc(v.course)} representative.</p>
+        </div>
+        <div class="card card-pad party-panel">
+          <div class="row between"><h3>Party-lists</h3><span class="small muted">tap to highlight</span></div>
+          <div style="margin-top:12px" id="parties"></div>
+        </div>
+        <div class="card card-pad pg-progress">
+          <div class="row between"><div><h3>Ballot progress</h3><b class="small" id="progNum"></b></div><b class="pg-pct" id="progPct">0%</b></div>
+          <div class="bar thick" style="margin-top:12px"><span id="progBar"></span></div>
+          <button class="btn btn-primary btn-block" id="reviewBtn" style="margin-top:14px">Review my ballot ${icon("arrow")}</button>
+        </div>
+        <div class="alert alert-info">${icon("lock")}<span><b>Your choice stays yours.</b> Your receipt confirms participation only, never your selections.</span></div>
+      </aside>
+    </div>`;
+
+  // The left list jumps straight to a position.
+  $$("#posnav a").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); showPos(B.positions.findIndex((p) => String(p.id) === a.dataset.nav)); }));
+  $("#pgPrev").onclick = () => showPos(cur - 1);
+  $("#pgNext").onclick = () => (cur >= B.positions.length - 1 ? goReview() : showPos(cur + 1));
+  wireCommon();
+  // "Edit" on the review page opens that position; otherwise continue where they left off.
+  const fromHash = B.positions.findIndex((p) => location.hash === `#pos-${p.id}`);
+  cur = fromHash >= 0 ? fromHash : Math.max(0, B.positions.findIndex((p) => sel[p.id] === undefined));
+  showPos(cur, true);
+  fitPaged();
+  reveal($("#page"));
+}
+
+
+// Previous / Next: shrink the whole ballot evenly so it fits the screen height, with every part still visible.
+// Never below 70%; on an even shorter screen the page simply scrolls.
+function fitPaged() {
+  const pg = $("#page");
+  if (view !== "paged" || !pg) return;
+  pg.style.zoom = "";
+  const top = pg.getBoundingClientRect().top + scrollY;
+  const need = pg.offsetHeight, room = innerHeight - top;
+  pg.style.zoom = need > room ? String(Math.max(0.7, room / need)) : "";
+}
+addEventListener("resize", () => { clearTimeout(fitPaged.t); fitPaged.t = setTimeout(fitPaged, 120); });
+function showPos(i, first) {
+  if (i < 0 || i >= B.positions.length) return;
+  const dir = i > cur ? 1 : -1;
+  cur = i;
+  const p = B.positions[i];
+  $$(".pg-pos").forEach((s) => (s.hidden = s.id !== `pos-${p.id}`));
+  const sec = $(`#pos-${p.id}`);
+  if (!first) { sec.style.setProperty("--dx", `${dir * 32}px`); sec.classList.remove("pg-in"); void sec.offsetWidth; sec.classList.add("pg-in"); }
+  $(".pg-cands", sec).scrollTop = 0;
+  $$("#posnav a").forEach((a) => { const on = a.dataset.nav === String(p.id); a.classList.toggle("current", on); if (on) a.setAttribute("aria-current", "step"); else a.removeAttribute("aria-current"); });
+  $("#pgGroup").textContent = p.type === "Officer"
+    ? `${B.voter.dept} officers · ${B.voter.dept === "College" ? "all college programs" : "all JHS & SHS students"}`
+    : `${B.voter.courseName} · your course only`;
+  $("#pgPrev").disabled = i === 0;
+  const last = i === B.positions.length - 1;
+  $("#pgNext").innerHTML = `${last ? "Review my ballot" : "Next"} ${icon("arrow")}`;
+}
+
+function navItem(p) {
+  return `<a href="#pos-${p.id}" data-nav="${p.id}"><span class="tick">${icon("check")}</span><span class="grow">${esc(p.name)}</span></a>`;
+}
+
+function setFilter(f) {
+  filter = f;
+  $$("[data-f]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.f === f)));
+  $$(".cand, .pg-cand").forEach((c) => c.classList.toggle("dim", f !== "all" && c.dataset.party !== String(f)));
+}
+
+function update() {
+  let done = 0;
+  B.positions.forEach((p) => {
+    const s = sel[p.id];
+    if (s !== undefined) done++;
+    const pill = $(`[data-status="${p.id}"]`);
+    pill.className = "pill " + (s === undefined ? "" : "pill-green");
+    pill.textContent = s === undefined ? "Not answered" : s === "abstain" ? "Abstain" : Array.isArray(s) ? `${s.length} of ${p.seats} chosen` : "Complete";
+    $(`[data-nav="${p.id}"]`).classList.toggle("done", s !== undefined);
+  });
+  $$(".cand, .pg-cand, .abstain").forEach((el) => el.classList.toggle("checked", $("input", el).checked));
+  const t = B.positions.length, w = pct(done, t) + "%";
+  $("#progNum").textContent = `${done} of ${t} positions`;
+  $("#progRing")?.style.setProperty("--pct", pct(done, t));
+  $("#progPct").textContent = Math.round(pct(done, t)) + "%";
+  $("#progBar").style.width = w;
+  if ($("#mBar")) $("#mBar").style.width = w;
+  if ($("#mProg")) $("#mProg").textContent = `${done} of ${t}`;
+  if ($("#countText")) $("#countText").textContent = `${done} of ${t} positions completed · Not yet submitted`;
+}
+
+function goReview() {
+  const missing = B.positions.find((p) => sel[p.id] === undefined);
+  if (missing) {
+    toast(`Choose a candidate or Abstain for ${missing.name}.`, "error");
+    if (view === "paged") return showPos(B.positions.indexOf(missing));
+    const target = $(`#pos-${missing.id}`);
+    if (lenis) lenis.scrollTo(target, { offset: -96 }); else target.scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
+  location.href = "/review.html";
+}
+
+function scrollSpy() {
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach((e) => {
+      if (e.isIntersecting) {
+        $$("#posnav a").forEach((a) => a.classList.remove("current"));
+        const a = $(`[data-nav="${e.target.id.slice(4)}"]`);
+        if (a) a.classList.add("current");
+      }
+    });
+  }, { rootMargin: "-40% 0px -55% 0px" });
+  $$(".position").forEach((s) => io.observe(s));
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,95 @@
+---
+title: StiVotingDB — Table Diagram (Microsoft SQL Server)
+---
+erDiagram
+    Courses ||--o{ Voters : "enrolls"
+    Courses ||--o{ Candidates : "candidate's program"
+    Courses |o--o{ Positions : "limits (rep. positions)"
+    Positions ||--o{ Candidates : "has"
+    Partylists |o--o{ Candidates : "fields (NULL = Independent)"
+    Positions ||--o{ VoteTallies : "totals for"
+    Candidates |o--o{ VoteTallies : "receives (NULL = Abstain)"
+    Voters ||..o| RemovedVoters : "kept when removed after voting (no FK)"
+
+    Courses {
+        NVARCHAR(10) CourseCode PK
+        NVARCHAR(150) CourseName
+        NVARCHAR(30) Department "College / Basic Education"
+        NVARCHAR(30) YearLevels "e.g. 1,2,3,4 or 11,12"
+        INT SortOrder
+    }
+    Voters {
+        CHAR(11) VoterId PK "02000xxxxxx"
+        NVARCHAR(150) FullName
+        NVARCHAR(10) CourseCode FK
+        NVARCHAR(30) Department
+        INT YearLevel
+        NVARCHAR(10) Section "Block A-101 / Section"
+        NVARCHAR(200) CodeHash "hashed voting code"
+        NVARCHAR(MAX) CodeEncrypted "nullable"
+        BIT HasVoted
+        DATETIME2 VotedAt "nullable"
+        NVARCHAR(20) TicketNo UK "nullable"
+    }
+    Positions {
+        INT PositionId PK
+        NVARCHAR(100) PositionName
+        NVARCHAR(20) PositionType "Officer / Representative"
+        INT SortOrder
+        NVARCHAR(30) Department "NULL = both"
+        NVARCHAR(10) CourseCode FK "NULL = all programs"
+        INT YearLevel "NULL = all levels"
+    }
+    Partylists {
+        INT PartylistId PK
+        NVARCHAR(100) PartylistName
+        NVARCHAR(20) ShortName
+        CHAR(7) Color
+        NVARCHAR(300) Motto
+    }
+    Candidates {
+        INT CandidateId PK
+        NVARCHAR(150) CandidateName
+        INT PositionId FK
+        INT PartylistId FK "nullable"
+        NVARCHAR(10) CourseCode FK
+        INT YearLevel
+        NVARCHAR(10) Section
+        NVARCHAR(300) PhotoUrl "nullable"
+        NVARCHAR(1000) Platform
+    }
+    VoteTallies {
+        INT TallyId PK "IDENTITY"
+        INT PositionId FK
+        INT CandidateId FK "NULL = Abstain"
+        INT VoteCount "no voter stored"
+    }
+    RemovedVoters {
+        CHAR(11) VoterId PK
+        NVARCHAR(150) FullName
+        NVARCHAR(20) TicketNo
+        DATETIME2 VotedAt
+        DATETIME2 RemovedAt
+    }
+    ElectionSettings {
+        INT SettingsId PK "always 1"
+        NVARCHAR(200) ElectionName
+        NVARCHAR(50) SchoolYear
+        NVARCHAR(100) Campus
+        DATE ElectionDate
+        TIME VotingOpens
+        TIME VotingCloses
+        NVARCHAR(10) VotingStatus "Draft / Open / Closed"
+        INT SchemaVersion
+        INT NextId
+        INT NextTicket
+    }
+    Admins {
+        NVARCHAR(50) Username PK
+        NVARCHAR(100) FullName
+        NVARCHAR(200) PasswordHash
+    }
+    DataProtectionKeys {
+        NVARCHAR(200) FriendlyName PK
+        NVARCHAR(MAX) KeyXml
+    }

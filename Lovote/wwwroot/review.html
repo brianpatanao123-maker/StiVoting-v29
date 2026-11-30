@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Review ballot · STI Voting</title>
+  <link rel="icon" href="/img/favicon-64.png">
+  <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
+  <script src="/js/loader.js?v=56"></script>
+  <link rel="stylesheet" href="/css/app.css?v=56">
+</head>
+<body>
+  <div id="top"></div>
+  <main class="page" id="page"></main>
+  <div id="foot"></div>
+
+<script src="/vendor/lenis.min.js"></script>
+<script src="/js/app.js?v=56"></script>
+<script>smoothScroll();</script>
+<script>
+let B, sel;
+Site.load().then((x) => idleSignOut(x.voterIdleMinutes || 5));
+$("#page").innerHTML = skeleton("ballot");
+(async function () {
+  try { B = await api("/api/voter/ballot"); } catch { location.href = HOME; return; }
+  if (B.voter.hasVoted) { location.href = "/receipt.html"; return; }
+  try { sel = JSON.parse(sessionStorage.getItem("sti-ballot") || "{}"); } catch { sel = {}; }
+  if (B.positions.some((p) => sel[p.id] === undefined)) { location.href = "/ballot.html"; return; }
+  $("#top").innerHTML = voterTopbar(B.election, B.voter);
+  $("#foot").innerHTML = footer();
+
+  let picked = 0, abst = 0;
+  const rows = B.positions.map((p) => {
+    const s = sel[p.id];
+    if (s === "abstain") {
+      abst++;
+      return `<div class="review-row"><span class="avatar" style="background:var(--surface-2)"></span>
+        <div class="what"><div class="pos">${esc(p.name)} · ${esc(p.scope)}</div><b>Abstain</b><div class="small muted">You chose not to vote for this position.</div></div>
+        <span class="pill">Abstaining</span><a class="small" href="/ballot.html#pos-${p.id}">Edit</a></div>`;
+    }
+    picked += [].concat(s).length;
+    // Positions with several winners hold a list of picks: one row each.
+    return [].concat(s).map((id) => {
+      const c = p.candidates.find((x) => x.id === id), pl = partyOf(B.partylists, c.partylistId);
+      return `<div class="review-row">${avatar(c.name, c.photo, pl.color)}
+      <div class="what"><div class="pos">${esc(p.name)} · ${esc(p.scope)}</div><b style="font-size:15px">${esc(personName(c.name))}</b>
+      <div class="row wrap small muted" style="gap:8px;margin-top:2px">${esc(c.course)} · ${esc(yearLabel(c.year))} ${partyTag(pl)}</div></div>
+      <span class="pill pill-blue desktop-only">Selected</span><a class="small" href="/ballot.html#pos-${p.id}">Edit</a></div>`;
+    }).join("");
+  }).join("");
+
+  $("#page").innerHTML = `
+    ${stepper(2)}
+    <h1 style="margin:0 0 6px">Check your choices</h1>
+    <p class="muted" style="margin-bottom:22px">Once you submit, your ballot can't be changed.</p>
+    <div class="grid-2" style="align-items:start">
+      <div class="card" style="overflow:hidden">
+        <div class="card-head" style="background:var(--surface-2)"><h3>Your choices</h3><span class="pill pill-green">${B.positions.length} of ${B.positions.length} complete</span></div>
+        ${rows}
+        <div class="review-row small muted" style="gap:22px"><span>${picked} candidate${picked === 1 ? "" : "s"} selected</span><span>${abst} abstention${abst === 1 ? "" : "s"}</span></div>
+      </div>
+      <div class="sticky-col" style="top:92px">
+        <div class="card card-pad">
+          <h2>Ready to cast your vote?</h2>
+          <p class="muted" style="margin-top:8px">Submitting records your final ballot and marks your voter status as Voted.</p>
+          <label class="row" style="align-items:flex-start;margin:18px 0;padding-top:16px;border-top:1px solid var(--border-2);cursor:pointer">
+            <input type="checkbox" id="agree" style="width:18px;height:18px;margin-top:2px;accent-color:var(--blue)">
+            <span class="small">I have reviewed my selections and understand that my vote is final.</span>
+          </label>
+          <div id="err" class="alert alert-error hidden" role="alert" style="margin-bottom:12px"></div>
+          <button class="btn btn-primary btn-block" id="submit" disabled style="height:48px">Submit my vote ${icon("lock")}</button>
+          <p class="small faint" style="text-align:center;margin-top:10px">You can only submit one ballot.</p>
+        </div>
+        <div class="alert alert-info" style="margin-top:14px">${icon("shield")}<span><b>A receipt, not a record of choices.</b><br>You'll get a numbered ticket that confirms you participated. It won't show your ballot.</span></div>
+        <a class="btn btn-ghost" href="/ballot.html" style="margin-top:14px">${icon("back")} Back to ballot</a>
+      </div>
+    </div>`;
+
+  reveal($("#page"));
+  $("#agree").onchange = (e) => ($("#submit").disabled = !e.target.checked);
+  $("#submit").onclick = async () => {
+    const btn = $("#submit");
+    const done = busy(btn, "Submitting your vote");
+    const selections = B.positions.flatMap((p) => sel[p.id] === "abstain" ? [{ positionId: p.id, candidateId: null }] : [].concat(sel[p.id]).map((id) => ({ positionId: p.id, candidateId: id })));
+    try {
+      await api("/api/voter/submit", { body: { selections } });
+      sessionStorage.removeItem("sti-ballot");
+      sessionStorage.setItem("sti-just-voted", "1");      // receipt shows a celebration once
+      location.replace("/receipt.html");
+    } catch (e) {
+      if (e.status === 409) { location.replace("/receipt.html"); return; }
+      $("#err").textContent = e.message; $("#err").classList.remove("hidden");
+      done();
+    }
+  };
+})();
+</script>
+</body>
+</html>

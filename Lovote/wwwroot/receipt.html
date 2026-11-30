@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Voting receipt · STI Voting</title>
+  <link rel="icon" href="/img/favicon-64.png">
+  <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
+  <script src="/js/loader.js?v=56"></script>
+  <link rel="stylesheet" href="/css/app.css?v=56">
+</head>
+<body>
+  <div id="top"></div>
+  <main class="page" id="page"></main>
+  <div id="foot"></div>
+
+<script src="/vendor/lenis.min.js"></script>
+<script src="/js/app.js?v=56"></script>
+<script>smoothScroll();</script>
+<script>
+$("#page").innerHTML = skeleton();
+(async function () {
+  let R;
+  try { R = await api("/api/voter/receipt"); }
+  catch (e) { location.href = e.status === 404 ? "/ballot.html" : HOME; return; }
+  const v = R.voter, e = R.election;
+  $("#top").innerHTML = voterTopbar(e, v);
+  $("#foot").innerHTML = footer();
+  $("#page").innerHTML = `
+    ${stepper(3)}
+    <div style="text-align:center;max-width:620px;margin:0 auto 24px">
+      <div class="success-mark">${icon("check")}</div>
+      <h1>Your vote is in.</h1>
+      <p class="muted" style="margin-top:10px">Thank you, ${esc(firstName(v.name))}. Your ballot was submitted successfully. Keep your participation ticket for your records.</p>
+    </div>
+    <div class="card ticket" id="ticket">
+      <div class="card-pad">
+        <div class="row between"><span class="eyebrow">${icon("ballot").replace("<svg", '<svg width="16" height="16" style="vertical-align:-3px;margin-right:6px"')}Official participation ticket</span><span class="pill pill-green"><span class="dot"></span>Voted</span></div>
+        <div class="small faint" style="margin-top:18px;font-weight:600">Ticket number</div>
+        <div class="ticket-no mono">${esc(R.ticket)}</div>
+        <div class="small muted" style="margin-bottom:18px">${esc(e.name)} · ${esc(e.schoolYear)}</div>
+        <div class="grid2">
+          <div><small>Voter ID</small><b class="mono">${esc(v.studentNo)}</b><div class="small muted">${esc(personName(v.name))}</div></div>
+          <div><small>Program · Level · ${v.dept === "College" ? "Block" : "Section"}</small><b>${esc(v.course)} · ${esc(v.yearLabel)} · ${esc(v.section)}</b><div class="small muted">Eligible voter</div></div>
+        </div>
+        <div class="grid2">
+          <div><small>Submitted on</small><b>${esc(fmtDateTime(R.votedAt))}</b></div>
+          <div style="align-self:end;color:var(--green);font-weight:600" class="small">${icon("shield").replace("<svg", '<svg width="16" height="16" style="vertical-align:-3px"')} Participation verified</div>
+        </div>
+      </div>
+      <div class="small muted" style="background:var(--surface-2);padding:14px 22px;border-top:1px solid var(--border-2)">This ticket confirms participation only. It does not contain or reveal your candidate selections or abstentions.</div>
+    </div>
+    <div class="row wrap no-print" style="justify-content:center;margin-top:22px">
+      <button class="btn btn-primary" onclick="window.print()">${icon("print")} Print / save ticket</button>
+      <button class="btn btn-ghost" onclick="logout('/')">${icon("logout")} Sign out securely</button>
+    </div>
+    <p class="small faint no-print" style="text-align:center;margin-top:14px">You're all done. Your voting code can no longer be used to submit another ballot.</p>
+    <p class="small no-print" style="text-align:center;margin-top:6px;color:var(--blue)" id="autoOut"></p>`;
+  reveal($("#page"));
+  if (sessionStorage.getItem("sti-just-voted")) { sessionStorage.removeItem("sti-just-voted"); }
+  // Shared computers: sign out automatically so the next student starts fresh.
+  let left = 60;
+  const tick = () => { const el = $("#autoOut"); if (el) el.textContent = `This computer signs you out automatically in ${left} s for the next voter.`; if (left-- <= 0) logout("/"); else setTimeout(tick, 1000); };
+  tick();
+})();
+</script>
+</body>
+</html>

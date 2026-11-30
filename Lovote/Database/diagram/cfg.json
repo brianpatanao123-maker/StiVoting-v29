@@ -1,0 +1,6 @@
+{ "theme": "base",
+  "themeVariables": { "fontFamily": "Segoe UI, Arial, sans-serif", "fontSize": "15px",
+    "primaryColor": "#EAF3FC", "primaryBorderColor": "#0A5CA8", "primaryTextColor": "#0B2545",
+    "lineColor": "#0B2545", "tertiaryColor": "#FFF8D6", "titleColor": "#0B2545",
+    "attributeBackgroundColorOdd": "#FFFFFF", "attributeBackgroundColorEven": "#F2F5F9" },
+  "er": { "layoutDirection": "TB", "entityPadding": 14, "minEntityWidth": 120 } }

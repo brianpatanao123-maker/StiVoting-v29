@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Voters · STI Voting Admin</title>
+  <link rel="icon" href="/img/favicon-64.png">
+  <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
+  <script src="/js/loader.js?v=56"></script>
+  <link rel="stylesheet" href="/css/app.css?v=56">
+</head>
+<body>
+<script src="/js/app.js?v=56"></script>
+<script>
+const params = new URLSearchParams(location.search);
+const F = { dept: params.get("dept") || "", course: params.get("course") || "", year: Number(params.get("year")) || 0, section: "", status: "", q: params.get("q") || "", page: 1, size: 25 };
+let showCodes = false;
+let D, searchTimer;
+
+(async function () {
+  if (!(await adminShell("voters", "Voters"))) return;
+  $("#content").innerHTML = `
+    <div class="page-head">
+      <div class="grow">
+        <h1>Voters</h1>
+        <p class="muted">Every registered student by department, program and level. Add or import students, print codes, and see who has voted.</p>
+      </div>
+      <div class="row wrap">
+        <button class="btn btn-ghost" id="import">${icon("upload")} Import Excel</button>
+        <button class="btn btn-ghost" id="export">${icon("download")} Export CSV</button>
+        <button class="btn btn-primary" id="add">${icon("plus")} Register voter</button>
+      </div>
+    </div>
+
+    <div class="card card-pad filter-bar">
+      <div class="field"><label for="fDept">Department</label><select class="select" id="fDept"></select></div>
+      <div class="field"><label for="fCourse">Program</label><select class="select" id="fCourse"></select></div>
+      <div class="field"><label for="fYear">Level</label><select class="select" id="fYear"></select></div>
+      <button class="btn btn-ghost" id="fClear" type="button">${icon("close")} Clear</button>
+    </div>
+
+    <div class="card section" style="overflow:hidden">
+      <div class="card-head">
+        <div class="grow"><h3 id="groupTitle">All voters</h3><p class="small muted" id="groupSub" style="margin-top:2px"></p></div>
+        <button class="btn btn-ghost btn-sm" id="codesBtn"></button>
+        <div style="min-width:200px" class="grow"><div class="row between small"><span class="muted">Turnout</span><b id="groupPct"></b></div><div class="bar green" style="margin-top:6px"><span id="groupBar"></span></div></div>
+      </div>
+      <div class="filters">
+        <label class="search"><span class="sr-only">Search</span>${icon("search")}<input class="input" id="q" placeholder="Search Voter ID or name" maxlength="80" value="${esc(F.q)}"></label>
+        <select class="select" id="section" aria-label="Block or section"><option value="">All blocks / sections</option></select>
+        <select class="select" id="status" aria-label="Status"><option value="">All statuses</option><option value="voted">Voted</option><option value="not-voted">Not voted</option></select>
+        <select class="select" id="size" aria-label="Rows per page" style="min-width:110px"><option>25</option><option>50</option><option>100</option></select>
+      </div>
+      <div class="table-scroll">
+        <table class="table">
+          <thead><tr><th>Voter ID</th><th>Student name</th><th>Program</th><th>Level</th><th>Block / Section</th><th>Voting code</th><th>Status</th><th class="num">Actions</th></tr></thead>
+          <tbody id="rows">${skeleton("rows")}</tbody>
+        </table>
+      </div>
+      <div class="pager"><span id="showing"></span><div class="row"><button class="btn btn-ghost btn-sm" id="prev">${icon("back")} Prev</button><span id="pageNo" class="mono"></span><button class="btn btn-ghost btn-sm" id="next">Next ${icon("arrow")}</button></div></div>
+    </div>
+    <p class="small muted section">${icon("shield").replace("<svg", '<svg width="16" height="16" style="vertical-align:-3px;color:var(--green)"')} Voting status confirms participation only. Individual ballot choices are never included in this register.</p>`;
+
+  $("#q").oninput = (e) => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { F.q = e.target.value; F.page = 1; load(); }, 250); };
+  $("#section").onchange = (e) => { F.section = e.target.value; F.page = 1; load(); };
+  $("#status").onchange = (e) => { F.status = e.target.value; F.page = 1; load(); };
+  $("#size").onchange = (e) => { F.size = Number(e.target.value); F.page = 1; load(); };
+  $("#prev").onclick = () => { if (F.page > 1) { F.page--; load(); } };
+  $("#next").onclick = () => { if (F.page * F.size < D.total) { F.page++; load(); } };
+  $("#export").onclick = () => (location.href = "/api/admin/voters/export.csv?" + query(false));
+  $("#add").onclick = () => voterForm();
+  $("#import").onclick = () => importVoters();
+  // Quick actions from the admin homepage: ?add=1 opens "Register voter", ?add=import opens the import.
+  if (params.get("add") === "1") setTimeout(() => voterForm(), 300);
+  if (params.get("add") === "import") setTimeout(() => importVoters(), 300);
+  $("#codesBtn").onclick = () => { showCodes = !showCodes; load(); };
+  closeMenusOnOutsideClick();
+  load();
+})();
+
+function query(withPage = true) {
+  const p = new URLSearchParams();
+  ["dept", "course", "section", "status", "q"].forEach((k) => F[k] && p.set(k, F[k]));
+  if (F.year) p.set("year", F.year);
+  if (withPage) { p.set("page", F.page); p.set("size", F.size); }
+  if (showCodes) p.set(withPage ? "showCodes" : "codes", "true");
+  return p.toString();
+}
+
+async function load() {
+  const rows = $("#rows");
+  const slow = rows && setTimeout(() => { rows.innerHTML = skeleton("rows"); }, 180);   // shimmer only if it takes a moment
+  try { D = await api("/api/admin/voters?" + query()); }
+  catch (e) { toast(e.message, "error"); return; }
+  finally { clearTimeout(slow); }
+  const url = new URLSearchParams(); if (F.dept) url.set("dept", F.dept); if (F.course) url.set("course", F.course); if (F.year) url.set("year", F.year);
+  history.replaceState(null, "", "?" + url.toString());
+  render();
+}
+
+function sum(rows) { return rows.reduce((a, r) => ({ eligible: a.eligible + r.eligible, voted: a.voted + r.voted }), { eligible: 0, voted: 0 }); }
+
+function render() {
+  // Department chips
+  const progTotals = D.matrix.map((c) => ({ code: c.code, name: c.name, dept: c.dept, ...sum(c.years) }));
+  const total = sum(progTotals);
+  const opt = (v, label, n, on) => `<option value="${esc(v)}" ${on ? "selected" : ""}>${esc(label)} (${fmtNum(n)})</option>`;
+  $("#fDept").innerHTML = opt("", "All departments", total.eligible, !F.dept) +
+    D.depts.map((d) => opt(d, d === "Basic Education" ? "Basic Education (JHS/SHS)" : d, sum(progTotals.filter((c) => c.dept === d)).eligible, F.dept === d)).join("");
+  // Program chips (only those in the chosen department)
+  const progs = progTotals.filter((c) => !F.dept || c.dept === F.dept);
+  $("#fCourse").innerHTML = opt("", "All programs", sum(progs).eligible, !F.course) +
+    D.depts.filter((d) => !F.dept || d === F.dept).map((d) => `<optgroup label="${esc(d)}">${progs.filter((c) => c.dept === d).map((c) => opt(c.code, `${c.code} — ${c.name}`, c.eligible, F.course === c.code)).join("")}</optgroup>`).join("");
+  // Level chips (levels that exist in the chosen department/program)
+  const scope = D.matrix.filter((c) => (!F.dept || c.dept === F.dept) && (!F.course || c.code === F.course));
+  const levelMap = new Map();
+  scope.forEach((c) => c.years.forEach((y) => { const m = levelMap.get(y.year) || { y: y.year, eligible: 0, voted: 0 }; m.eligible += y.eligible; m.voted += y.voted; levelMap.set(y.year, m); }));
+  const yrs = [...levelMap.values()].sort((a, b) => a.y - b.y);
+  $("#fYear").innerHTML = opt("0", "All levels", sum(yrs).eligible, !F.year) + yrs.map((r) => opt(r.y, yearLabel(r.y), r.eligible, F.year === r.y)).join("");
+  combo($("#fCourse"), { placeholder: "Search programs…" });
+  $("#fDept").onchange = (e) => { F.dept = e.target.value; F.course = ""; F.year = 0; F.section = ""; F.page = 1; load(); };
+  $("#fCourse").onchange = (e) => {
+    F.course = e.target.value;
+    if (F.course) F.dept = D.matrix.find((c) => c.code === F.course)?.dept || F.dept;
+    if (F.year && F.course && !D.matrix.find((c) => c.code === F.course)?.years.some((y) => y.year === F.year)) F.year = 0;
+    F.section = ""; F.page = 1; load();
+  };
+  $("#fYear").onchange = (e) => { F.year = Number(e.target.value); F.section = ""; F.page = 1; load(); };
+  $("#fClear").onclick = () => { Object.assign(F, { dept: "", course: "", year: 0, section: "", status: "", q: "", page: 1 }); $("#q").value = ""; $("#status").value = ""; load(); };
+  $("#fClear").classList.toggle("hidden", !(F.dept || F.course || F.year));
+
+  // Section options
+  const secSel = $("#section"), cur = F.section;
+  secSel.innerHTML = `<option value="">All blocks / sections</option>` + D.sections.map((s) => `<option ${s === cur ? "selected" : ""} value="${esc(s)}">${esc(secLabel(s, true))}</option>`).join("");
+
+  // Group header
+  const courseName = F.course ? (D.courses.find((c) => c.code === F.course)?.name || F.course) : (F.dept || "All departments");
+  $("#groupTitle").textContent = `${F.course || (F.dept ? F.dept : "All programs")} · ${F.year ? yearLabel(F.year) : "All levels"}`;
+  $("#groupSub").textContent = `${courseName} — ${fmtNum(D.total)} voters · ${fmtNum(D.voted)} voted · ${fmtNum(D.total - D.voted)} not voted`;
+  $("#groupPct").textContent = fmtPct(D.voted, D.total);
+  $("#groupBar").style.width = pct(D.voted, D.total) + "%";
+
+  // Rows, grouped by course + year
+  let last = "", html = "";
+  D.items.forEach((v) => {
+    const g = `${v.course} · ${yearLabel(v.year)}${v.dept === "College" ? ` · Block ${v.section}` : ""}`;
+    if (g !== last) { html += `<tr class="group"><td colspan="8">${esc(g)}</td></tr>`; last = g; }
+    html += `<tr>
+      <td class="mono">${esc(v.studentNo)}</td>
+      <td><b style="font-weight:500">${esc(v.name)}</b></td>
+      <td>${esc(v.course)}</td><td>${esc(yearLabel(v.year))}</td><td>${esc(v.section)}</td>
+      <td>${showCodes && v.code ? `<span class="row" style="gap:4px"><b class="mono" style="letter-spacing:.06em">${esc(v.code)}</b><button class="icon-btn" style="width:30px;height:30px" data-copy="${esc(v.code)}" title="Copy code" aria-label="Copy code for ${esc(v.name)}">${icon("copy")}</button></span>` : showCodes ? `<span class="faint small">Not set</span>` : `<span class="faint mono">••••-••••</span>`}</td>
+      <td>${v.hasVoted ? `<span class="pill pill-green" title="${esc(fmtDateTime(v.votedAt))}"><span class="dot"></span>Voted</span>` : `<span class="pill"><span class="dot"></span>Not voted</span>`}</td>
+      <td class="num"><span class="menu"><button class="icon-btn" aria-label="Actions for ${esc(v.name)}" data-menu="${esc(v.studentNo)}">${icon("more")}</button></span></td></tr>`;
+  });
+  $("#rows").innerHTML = html || `<tr><td colspan="8"><div class="empty">${icon("users")}<div>No voters match these filters.</div></div></td></tr>`;
+  reveal($("#content"));
+  const from = D.total ? (F.page - 1) * F.size + 1 : 0, to = Math.min(D.total, F.page * F.size);
+  $("#showing").textContent = `Showing ${from}–${to} of ${fmtNum(D.total)} voters`;
+  $("#pageNo").textContent = `${F.page} / ${Math.max(1, Math.ceil(D.total / F.size))}`;
+  $("#prev").disabled = F.page <= 1; $("#next").disabled = F.page * F.size >= D.total;
+  $$("[data-menu]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); openMenu(b); }));
+  $$("[data-copy]").forEach((b) => (b.onclick = () => navigator.clipboard?.writeText(b.dataset.copy).then(() => toast("Code copied.", "ok"))));
+  $("#codesBtn").innerHTML = showCodes ? `${icon("eyeOff")} Hide codes` : `${icon("eye")} Show codes`;
+  $("#export").innerHTML = `${icon("download")} Export CSV${showCodes ? " with codes" : ""}`;
+}
+
+function openMenu(btn) {
+  $$(".menu-pop").forEach((m) => m.remove());
+  const v = D.items.find((x) => x.studentNo === btn.dataset.menu);
+  const pop = document.createElement("div");
+  pop.className = "menu-pop";
+  pop.innerHTML = `<button data-a="edit">${icon("edit")} Edit details</button>
+    <button data-a="code" ${v.hasVoted ? "disabled" : ""}>${icon("key")} Issue new voting code</button>
+    <button data-a="del" class="danger">${icon("trash")} Remove voter</button>`;
+  btn.parentElement.appendChild(pop);
+  // Open upward near the bottom of the scroll area so it never gets cut off
+  const r = btn.getBoundingClientRect(), box = $(".table-scroll").getBoundingClientRect();
+  if (r.bottom + 140 > box.bottom) { pop.style.top = "auto"; pop.style.bottom = "100%"; }
+  pop.onclick = async (e) => {
+    const a = e.target.closest("button")?.dataset.a; if (!a) return;
+    pop.remove();
+    if (a === "edit") voterForm(v);
+    if (a === "code") resetCode(v);
+    if (a === "del") removeVoter(v);
+  };
+}
+
+async function voterForm(v) {
+  const edit = !!v;
+  let L;
+  try { L = await lookups(); } catch (e) { return toast(e.message, "error"); }
+  const opt = (list, val) => list.map(([k, l]) => `<option value="${esc(k)}" ${String(k) === String(val) ? "selected" : ""}>${esc(l)}</option>`).join("");
+  openModal({
+    title: edit ? "Edit voter" : "Register an eligible voter",
+    body: `<p class="small muted" style="margin-bottom:14px">${edit ? "Update the student's details." : "Verify enrollment before adding a student. New voters start as Not voted."}</p>
+      <form id="vf" class="form-grid">
+        <div class="field span-2"><label>Voter ID ${edit ? "" : '<span class="faint">(optional)</span>'}</label><input class="input mono" name="studentNo" maxlength="11" inputmode="numeric" value="${esc(v?.studentNo || "")}" ${edit ? "disabled" : ""} placeholder="Leave blank to generate one (02000…)">${edit ? "" : '<span class="hint">Or type the student\'s 11-digit student number.</span>'}</div>
+        <div class="field span-2"><label>Full name</label><input class="input" name="name" value="${esc(v?.name || "")}" placeholder="Student's full name" required></div>
+        <div class="field span-2"><label for="vf-course">Program</label><select class="select" id="vf-course" name="course" required>${D.depts.map((d) => `<optgroup label="${esc(d)}">${opt(D.courses.filter((c) => c.dept === d).map((c) => [c.code, `${c.code} — ${c.name}`]), v?.course || F.course || D.courses.find((c) => !F.dept || c.dept === F.dept).code)}</optgroup>`).join("")}</select></div>
+        <div class="field"><label>Level</label><select class="select" name="year"></select></div>
+        ${sectionFieldHtml(v?.section)}
+        ${edit ? "" : `<div class="field span-2"><label>Voting code <span class="faint">(optional)</span></label><input class="input mono" name="code" placeholder="Leave blank to generate one"><span class="hint">Share it privately with the student. You can view it later with Show codes.</span></div>`}
+      </form>`,
+    foot: `<button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary" id="save">${edit ? "Save changes" : "Register voter"}</button>`,
+    onMount: (el, close) => {
+      const sn = $("[name=studentNo]", el); sn.oninput = () => (sn.value = sn.value.replace(/\D/g, ""));
+      const courseSel = $("[name=course]", el), yearSel = $("[name=year]", el);
+      const fillYears = (want) => {
+        const c = D.courses.find((x) => x.code === courseSel.value);
+        yearSel.innerHTML = opt(c.years.map((y) => [y, yearLabel(y)]), c.years.includes(want) ? want : c.years[0]);
+      };
+      const refillSec = wireSection(el, L, () => courseSel.value, () => yearSel.value);
+      courseSel.onchange = () => { fillYears(Number(yearSel.value)); refillSec(true); };
+      yearSel.onchange = () => refillSec(true);
+      fillYears(v?.year || F.year); refillSec(false);
+      combo(courseSel, { placeholder: "Search programs…" });
+      $("#save", el).onclick = async () => {
+        const body = formData($("#vf", el)); body.year = Number(body.year);
+        if (!body.name || body.name.trim().length < 2) return toast("Enter the student's full name.", "error");
+        if (!edit && body.studentNo && !/^\d{11}$/.test(body.studentNo)) return toast("The Voter ID must be 11 digits (or leave it blank).", "error");
+        if (!sectionValid(el)) return;
+        try {
+          if (edit) { await api(`/api/admin/voters/${v.studentNo}`, { method: "PUT", body }); close(); toast("Voter updated.", "ok"); }
+          else { const r = await api("/api/admin/voters", { body }); close(); if (r.alreadyVoted) toast("This student already voted before being removed, so they were added back as Voted.", "ok"); else showCode(body.name, r.code, r.studentNo); }
+          load();
+        } catch (e) { toast(e.message, "error"); }
+      };
+    },
+  });
+}
+
+function showCode(name, code, id) {
+  openModal({
+    title: "Voting code issued",
+    body: `<p class="muted" style="margin-bottom:14px">Give this privately to <b>${esc(name)}</b>. You can view it again anytime with <b>Show codes</b>.</p>
+      ${id ? `<div class="small muted" style="text-align:center;margin-bottom:4px">Voter ID</div><div class="code-reveal mono" style="margin-bottom:12px;background:var(--blue-50);border-color:var(--blue-100)">${esc(id)}</div><div class="small muted" style="text-align:center;margin-bottom:4px">Voting code</div>` : ""}
+      <div class="code-reveal mono">${esc(code)}</div>`,
+    foot: `<button class="btn btn-ghost" id="copy">Copy code</button><button class="btn btn-primary" data-close>Done</button>`,
+    onMount: (el) => ($("#copy", el).onclick = () => navigator.clipboard?.writeText(code).then(() => toast("Copied.", "ok"))),
+  });
+}
+
+async function resetCode(v) {
+  if (!(await confirmModal("Issue a new voting code?", `The current code for <b>${esc(v.name)}</b> will stop working immediately.`, "Issue new code"))) return;
+  try { const r = await api(`/api/admin/voters/${v.studentNo}/reset-code`, { method: "POST" }); showCode(v.name, r.code); }
+  catch (e) { toast(e.message, "error"); }
+}
+
+async function removeVoter(v) {
+  const msg = v.hasVoted
+    ? `<b>${esc(v.name)}</b> (${esc(v.studentNo)}) <b>already voted</b>.<br><br>
+       Removing them takes them off the register and turnout, but <b>their vote stays in the results</b>,
+       because ballots are secret and can't be traced to a student.<br><br>
+       If you register this Voter ID again, it comes back as <b>Voted</b>, so they can't vote twice.`
+    : `<b>${esc(v.name)}</b> (${esc(v.studentNo)}) will be removed from the register.`;
+  if (!(await confirmModal(v.hasVoted ? "Remove a student who already voted?" : "Remove voter?", msg, "Remove", true))) return;
+  try { await api(`/api/admin/voters/${v.studentNo}`, { method: "DELETE" }); toast("Voter removed.", "ok"); load(); }
+  catch (e) { toast(e.message, "error"); }
+}
+
+// ---------------- Import from Excel / CSV ----------------
+function importVoters() {
+  let file = null, checked = null;
+  openModal({
+    title: "Import voters from Excel",
+    wide: true,
+    body: `<div id="imp">
+      <ol class="small muted" style="margin:0 0 14px 18px;padding:0;line-height:1.8">
+        <li>Use a class list like the registrar's (<b>NAME, PROGRAM, LEVEL</b> — e.g. level <b>1Y1</b> or <b>12</b>), or the template. <b>Voter ID</b>, <b>Block/Section</b> and <b>Voting Code</b> columns are optional. College level <b>1Y1</b> becomes block <b>A-101</b> (1st year, 1st sem).</li>
+        <li>Students without a Voter ID get a new one. Nothing is saved until you confirm.</li>
+      </ol>
+      <a class="btn btn-ghost btn-sm" href="/templates/voter-import-template.xlsx" download>${icon("download")} Download Excel template</a>
+      <label id="drop" style="display:flex;flex-direction:column;align-items:center;gap:6px;margin-top:14px;padding:26px;border:2px dashed var(--border);border-radius:14px;cursor:pointer;text-align:center;background:var(--surface-2)">
+        <span style="color:var(--blue)">${icon("upload").replace("<svg", '<svg width="28" height="28"')}</span>
+        <b id="fname">Choose an Excel file or drag it here</b>
+        <span class="small faint">.xlsx, .xls or .csv · up to 10 MB</span>
+        <input type="file" id="file" accept=".xlsx,.xlsm,.xls,.csv" class="sr-only">
+      </label>
+      <label class="row small" style="margin-top:12px;cursor:pointer"><input type="checkbox" id="upd" style="accent-color:var(--blue);width:16px;height:16px"> Update existing students' details (only those who haven't voted)</label>
+      <div id="result" style="margin-top:16px"></div>
+    </div>`,
+    foot: `<button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary" id="go" disabled>Check file</button>`,
+    onMount: (el, close) => {
+      const go = $("#go", el), drop = $("#drop", el);
+      const pick = (f) => {
+        if (!f) return;
+        file = f; checked = null;
+        $("#fname", el).textContent = f.name;
+        $("#result", el).innerHTML = "";
+        go.disabled = false; go.textContent = "Check file";
+      };
+      $("#file", el).onchange = (e) => pick(e.target.files[0]);
+      drop.ondragover = (e) => { e.preventDefault(); drop.style.borderColor = "var(--blue)"; };
+      drop.ondragleave = () => (drop.style.borderColor = "");
+      drop.ondrop = (e) => { e.preventDefault(); drop.style.borderColor = ""; pick(e.dataTransfer.files[0]); };
+      $("#upd", el).onchange = () => { if (file) { checked = null; go.disabled = false; go.textContent = "Check file"; $("#result", el).innerHTML = ""; } };
+
+      go.onclick = async () => {
+        const upd = $("#upd", el).checked;
+        const fd = new FormData(); fd.append("file", file);
+        go.disabled = true;
+        if (!checked) {
+          go.innerHTML = '<span class="spinner"></span> Checking file';
+          try {
+            checked = await api(`/api/admin/voters/import?dryRun=true&update=${upd}`, { body: fd });
+            showPreview(el, checked);
+            const n = checked.add + checked.update;
+            go.disabled = n === 0;
+            go.textContent = n ? `Import ${n} voter${n === 1 ? "" : "s"}` : "Nothing to import";
+          } catch (e) {
+            $("#result", el).innerHTML = `<div class="alert alert-error">${icon("info")}<span>${esc(e.message)}</span></div>`;
+            go.disabled = false; go.textContent = "Check file";
+          }
+          return;
+        }
+        go.innerHTML = '<span class="spinner"></span> Importing';
+        try {
+          const r = await api(`/api/admin/voters/import?dryRun=false&update=${upd}`, { body: fd });
+          close();
+          toast(`Imported: ${r.added} added${r.updated ? `, ${r.updated} updated` : ""}${r.skipped ? `, ${r.skipped} already registered` : ""}.`, "ok");
+          F.page = 1; showCodes = true; load();
+        } catch (e) {
+          toast(e.message, "error"); go.disabled = false; go.textContent = "Try again";
+        }
+      };
+    },
+  });
+}
+
+function showPreview(el, c) {
+  const errRows = c.errors.map((e) => `<tr><td class="mono">${e.line || "—"}</td><td class="mono">${esc(e.studentNo)}</td><td>${esc(e.name)}</td><td style="white-space:normal;color:var(--red)">${esc(e.message)}</td></tr>`).join("");
+  const okRows = c.preview.map((r) => `<tr><td class="mono">${r.line}</td><td class="mono">${r.studentNo ? esc(r.studentNo) : '<span class="faint">New ID</span>'}</td><td>${esc(r.name)}</td><td>${esc(r.course)}</td><td>${yearLabel(r.year)}</td><td>${esc(r.section)}</td><td>${r.hasCode ? "From file" : '<span class="faint">Auto</span>'}</td><td><span class="pill ${r.action === "Add" ? "pill-green" : "pill-blue"}">${r.action}</span></td></tr>`).join("");
+  $("#result", el).innerHTML = `
+    <div class="row wrap" style="gap:8px;margin-bottom:12px">
+      <span class="pill">${c.totalRows} rows in ${esc(c.fileName)}</span>
+      <span class="pill pill-green">${c.add} new</span>
+      ${c.newIds ? `<span class="pill pill-blue">${c.newIds} will get a new Voter ID</span>` : ""}
+      ${c.update ? `<span class="pill pill-blue">${c.update} to update</span>` : ""}
+      ${c.skipped ? `<span class="pill">${c.skipped} already registered (skipped)</span>` : ""}
+      ${c.errors.length ? `<span class="pill pill-red">${c.errors.length} with problems (skipped)</span>` : ""}
+    </div>
+    ${c.errors.length ? `<div class="card" style="overflow:hidden;margin-bottom:12px"><div class="card-head" style="padding:10px 14px"><h3 style="font-size:14px;color:var(--red)">Rows that won't be imported</h3><span class="small muted">Fix them in Excel and import again</span></div>
+      <div class="table-scroll" style="max-height:180px"><table class="table"><thead><tr><th>Row</th><th>Voter ID</th><th>Name</th><th>Problem</th></tr></thead><tbody>${errRows}</tbody></table></div></div>` : ""}
+    ${c.preview.length ? `<div class="card" style="overflow:hidden"><div class="card-head" style="padding:10px 14px"><h3 style="font-size:14px">Ready to import</h3>${c.add + c.update > c.preview.length ? `<span class="small muted">showing first ${c.preview.length}</span>` : ""}</div>
+      <div class="table-scroll" style="max-height:240px"><table class="table"><thead><tr><th>Row</th><th>Voter ID</th><th>Name</th><th>Program</th><th>Level</th><th>Block / Sec</th><th>Code</th><th>Action</th></tr></thead><tbody>${okRows}</tbody></table></div></div>` : ""}
+    ${c.add ? `<p class="small muted" style="margin-top:10px">Blank voting codes are generated automatically. After importing, use <b>Show codes</b> or <b>Export CSV with codes</b> to hand them out.</p>` : ""}`;
+}
+</script>
+</body>
+</html>

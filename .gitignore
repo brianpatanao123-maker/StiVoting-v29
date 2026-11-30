@@ -1,0 +1,6 @@
+# Only for Claude on this computer
+.claude/
+graphify-out/
+
+# Shortcuts hold this computer's name and folders
+*.lnk

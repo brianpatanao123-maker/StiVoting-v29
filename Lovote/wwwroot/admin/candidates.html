@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Positions &amp; candidates · STI Voting Admin</title>
+  <link rel="icon" href="/img/favicon-64.png">
+  <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
+  <script src="/js/loader.js?v=56"></script>
+  <link rel="stylesheet" href="/css/app.css?v=56">
+  <style>
+    .party-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+    .party-box { display: flex; flex-direction: column; }
+    .party-box .band { height: 6px; background: var(--c); border-radius: var(--radius) var(--radius) 0 0; }
+    .party-box .members { max-height: 280px; overflow-y: auto; border-top: 1px solid var(--border-2); scrollbar-width: thin; }
+    .member { display: flex; gap: 10px; align-items: center; padding: 9px 20px; border-bottom: 1px solid var(--border-2); font-size: 13px; }
+    .member:last-child { border-bottom: 0; }
+  </style>
+</head>
+<body>
+<script src="/js/app.js?v=56"></script>
+<script>
+let C, locked = false, tab = location.hash.slice(1) || "partylists";
+const CF = { position: "", partylist: "", q: "" };
+
+(async function () {
+  if (!(await adminShell("ballot", "Positions & candidates"))) return;
+  closeMenusOnOutsideClick();
+  await load();
+  // Quick actions from the admin homepage: ?add=candidate | partylist | position
+  const add = new URLSearchParams(location.search).get("add");
+  if (add && !locked) setTimeout(() => (add === "candidate" ? candidateForm() : add === "partylist" ? partyForm() : add === "position" ? positionForm?.() : null), 300);
+  else if (add && locked) toast(LOCK_MSG(), "error");
+})();
+
+async function load() {
+  try { C = await api("/api/admin/config"); } catch (e) { toast(e.message, "error"); return; }
+  locked = C.election.status === "Open" || C.election.status === "Scheduled";
+  render();
+}
+
+const posLabel = (p) => (p.course ? p.name : `${p.name} — ${p.dept || "All students"}`);
+const posName = (id) => { const p = C.positions.find((x) => x.id === id); return p ? posLabel(p) : "—"; };
+const deptShort = (d) => (d === "Basic Education" ? "Basic Ed" : d || "Both");
+// Program <select> options grouped by department.
+const courseOptions = (selected, dept) => C.depts.filter((d) => !dept || d === dept).map((d) =>
+  `<optgroup label="${esc(d)}">${C.courses.filter((c) => c.dept === d).map((c) => `<option value="${esc(c.code)}" ${selected === c.code ? "selected" : ""}>${esc(c.code)} — ${esc(c.name)}</option>`).join("")}</optgroup>`).join("");
+const levelsOf = (code) => C.courses.find((c) => c.code === code)?.years || [];
+const levelsInDept = (dept) => [...new Set(C.courses.filter((c) => !dept || c.dept === dept).flatMap((c) => c.years))].sort((a, b) => a - b);
+const LOCK_MSG = () => ({ Open: "Voting is open, so the ballot is locked. Close voting to make changes.", Scheduled: "The election is scheduled, so the ballot is locked. Move it back to draft in Settings → Election to make changes." })[C.election.status] || "";
+const dis = () => (locked ? `disabled title="${esc(LOCK_MSG())}"` : "");
+
+function render() {
+  const ind = C.candidates.filter((c) => c.partylistId == null).length;
+  $("#content").innerHTML = `
+    <div class="page-head">
+      <div class="grow">
+        <h1>Positions &amp; candidates</h1>
+        <p class="muted">Set up the party-lists, the positions on the ballot, and who is running.</p>
+      </div>
+      <button class="btn btn-ghost" onclick="previewBallot()">${icon("eye")} Preview ballot</button>
+    </div>
+    ${locked ? `<div class="alert alert-warn lock-banner">${icon("lock")}<span><b>The ballot is locked.</b> ${esc(LOCK_MSG())}</span></div>` : ""}
+    <div class="row wrap" style="margin-bottom:16px">
+      <span class="pill pill-blue">${C.positions.length} positions</span>
+      <span class="pill pill-green">${C.candidates.length} candidates</span>
+      <span class="pill pill-yellow">${C.partylists.length} party-lists · ${ind} independent</span>
+      <span class="pill">Abstain included in every position</span>
+    </div>
+    <div class="tabs" role="tablist">
+      ${[["partylists", "Party-lists"], ["positions", "Positions"], ["candidates", "Candidates"]].map(([k, l]) => `<button class="tab" role="tab" data-tab="${k}" aria-selected="${tab === k}">${l}</button>`).join("")}
+    </div>
+    <div id="pane"></div>`;
+  $$("[data-tab]").forEach((b) => (b.onclick = () => { tab = b.dataset.tab; history.replaceState(null, "", "#" + tab); render(); }));
+  ({ partylists: paneParties, positions: panePositions, candidates: paneCandidates })[tab]();
+  reveal($("#content"));
+}
+
+// ---------------- Party-lists ----------------
+function paneParties() {
+  const groups = [...C.partylists, { id: null, name: "Independent", short: "IND", color: INDEPENDENT.color, motto: "Candidates not affiliated with any party-list." }];
+  $("#pane").innerHTML = `
+    <div class="row between wrap" style="margin-bottom:14px"><p class="muted small">Each party-list's slate is shown to voters with its color, so students can browse candidates by party.</p>
+      <button class="btn btn-primary" onclick="partyForm()" ${dis()}>${icon("plus")} Add party-list</button></div>
+    <div class="party-grid">${groups.map((p) => {
+      const mem = C.candidates.filter((c) => (c.partylistId ?? null) === p.id).sort((a, b) => C.positions.findIndex((x) => x.id === a.positionId) - C.positions.findIndex((x) => x.id === b.positionId));
+      return `<div class="card party-box" style="--c:${esc(p.color)}"><div class="band"></div>
+        <div class="card-pad row" style="align-items:flex-start;padding:18px 20px">
+          ${p.logo ? partyLogo(p, "lg") : `<span class="avatar avatar-sm" style="--c:${esc(p.color)};color:#fff">${esc(p.short.slice(0, 2))}</span>`}
+          <div class="grow"><h3>${esc(p.name)}</h3><p class="small muted">${esc(p.motto || "")}</p><span class="pill" style="margin-top:8px">${mem.length} candidate${mem.length === 1 ? "" : "s"}</span></div>
+          ${p.id ? `<span class="menu"><button class="icon-btn" data-pmenu="${p.id}" aria-label="Party-list actions">${icon("more")}</button></span>` : ""}
+        </div>
+        <div class="members">${mem.map((c) => `<div class="member">${avatar(c.name, c.photo, p.color, "avatar-sm")}<span class="grow"><b style="font-weight:500">${esc(c.name)}</b><br><span class="small muted">${esc(posName(c.positionId))} · ${esc(c.course)} ${c.year}</span></span></div>`).join("") || '<div class="empty small">No candidates yet.</div>'}</div>
+      </div>`;
+    }).join("")}</div>`;
+  $$("[data-pmenu]").forEach((b) => (b.onclick = (e) => {
+    e.stopPropagation();
+    const p = C.partylists.find((x) => x.id === Number(b.dataset.pmenu));
+    popMenu(b, [["Edit party-list", "edit", () => partyForm(p)], ["Delete party-list", "trash", () => delItem(`/api/admin/partylists/${p.id}`, `Delete ${p.name}?`, "Its candidates will become Independent."), true]]);
+  }));
+}
+
+function partyForm(p) {
+  let file = null, removeLogo = false;
+  const blank = () => `<span class="logo-blank">${icon("upload")}</span>`;
+  openModal({
+    title: p ? "Edit party-list" : "Add a party-list",
+    body: `<form id="f" class="form-grid">
+      <div class="field span-2"><label>Logo</label>
+        <div class="logo-pick">
+          <div class="drop drop-sm" id="dz">${p?.logo ? `<img class="thumb" id="th" src="${esc(p.logo)}" alt="">` : `<span id="th">${blank()}</span>`}<span><b>${p?.logo ? "Change logo" : "Add a logo"}</b><span class="small">Drag a picture here or click. JPG, PNG or WEBP, up to 3 MB. Square works best.</span></span></div>
+          <button type="button" class="btn btn-ghost btn-sm" id="rmLogo" ${p?.logo ? "" : "hidden"}>${icon("trash")} Remove</button>
+        </div></div>
+      <div class="field span-2"><label>Party-list name</label><input class="input" name="name" value="${esc(p?.name || "")}" placeholder="e.g. Abante Partylist" required></div>
+      <div class="field"><label>Short name</label><input class="input" name="short" maxlength="12" value="${esc(p?.short || "")}" placeholder="e.g. ABANTE"></div>
+      <div class="field"><label>Color</label><input class="input" type="color" name="color" value="${esc(p?.color || "#0A5CA8")}" style="padding:4px;height:44px"></div>
+      <div class="field span-2"><label>Motto / platform</label><input class="input" name="motto" value="${esc(p?.motto || "")}" placeholder="Short line shown on the ballot"></div>
+    </form>`,
+    foot: `<button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary" id="save">${p ? "Save" : "Add party-list"}</button>`,
+    onMount: (el, close) => {
+      const setThumb = (src) => { const t = $("#th", el); const img = document.createElement("img"); img.className = "thumb"; img.id = "th"; img.alt = ""; img.src = src; t.replaceWith(img); };
+      dropZone($("#dz", el), { maxMb: 3, onFile: (f) => { file = f; removeLogo = false; setThumb(previewFile(f)); $("#rmLogo", el).hidden = false; } });
+      $("#rmLogo", el).onclick = () => { file = null; removeLogo = !!p?.logo; const t = $("#th", el); const sp = document.createElement("span"); sp.id = "th"; sp.innerHTML = blank(); t.replaceWith(sp); $("#rmLogo", el).hidden = true; };
+      $("#save", el).onclick = async () => {
+        const b = formData($("#f", el));
+        if (!b.name?.trim()) return toast("Enter the party-list name.", "error");
+        const btn = $("#save", el); btn.disabled = true;
+        try {
+          const r = await api(p ? `/api/admin/partylists/${p.id}` : "/api/admin/partylists", { method: p ? "PUT" : "POST", body: b });
+          const id = p?.id ?? r?.id;
+          if (file && id) { const fd = new FormData(); fd.append("file", file); await api(`/api/admin/partylists/${id}/logo`, { body: fd }); }
+          else if (removeLogo && id) await api(`/api/admin/partylists/${id}/logo`, { method: "DELETE" });
+          close(); toast("Saved.", "ok"); load();
+        } catch (e) { btn.disabled = false; toast(e.message, "error"); }
+      };
+    },
+  });
+}
+
+// ---------------- Positions ----------------
+function panePositions() {
+  $("#pane").innerHTML = `
+    <div class="card" style="overflow:hidden">
+      <div class="card-head"><h3>Ballot positions</h3><span class="small muted">Abstain is automatically included under every position.</span>
+        <button class="btn btn-primary btn-sm" onclick="positionForm()" ${dis()}>${icon("plus")} Add position</button></div>
+      <div class="table-scroll">
+        <table class="table">
+          <thead><tr><th>Order</th><th>Position</th><th>Type</th><th>Department</th><th>Eligible program</th><th>Eligible level</th><th class="num">Candidates</th><th class="num">Actions</th></tr></thead>
+          <tbody>${C.positions.map((p) => `<tr>
+            <td class="mono faint">${String(p.order).padStart(2, "0")}</td>
+            <td><b style="font-weight:600">${esc(p.name)}</b>${p.seats > 1 ? ` <span class="pill pill-blue">${p.seats} winners</span>` : ""}</td>
+            <td><span class="pill ${p.type === "Officer" ? "pill-blue" : "pill-yellow"}">${esc(p.type)}</span></td>
+            <td><span class="pill ${p.dept === "College" ? "pill-blue" : p.dept ? "pill-green" : ""}">${esc(deptShort(p.dept))}</span></td>
+            <td>${esc(p.course || "All programs")}</td><td>${p.year ? yearLabel(p.year) : "All levels"}</td>
+            <td class="num">${p.candidates ? p.candidates : '<span class="pill pill-red">0</span>'}</td>
+            <td class="num"><span class="menu"><button class="icon-btn" data-posmenu="${p.id}" aria-label="Position actions">${icon("more")}</button></span></td></tr>`).join("") || '<tr><td colspan="8"><div class="empty">No positions yet.</div></td></tr>'}</tbody>
+        </table>
+      </div>
+    </div>`;
+  $$("[data-posmenu]").forEach((b) => (b.onclick = (e) => {
+    e.stopPropagation();
+    const p = C.positions.find((x) => x.id === Number(b.dataset.posmenu));
+    popMenu(b, [["Edit position", "edit", () => positionForm(p)], ["Delete position", "trash", () => delItem(`/api/admin/positions/${p.id}`, `Delete ${p.name}?`, "Its candidates will also be removed."), true]]);
+  }));
+}
+
+function positionForm(p) {
+  openModal({
+    title: p ? "Edit position" : "Add a position",
+    body: `<form id="f" class="form-grid">
+      <div class="field span-2"><label>Position name</label><input class="input" name="name" value="${esc(p?.name || "")}" placeholder="e.g. Secretary or BSIT Representative" required></div>
+      <div class="field"><label>Position type</label><select class="select" name="type"><option ${p?.type !== "Representative" ? "selected" : ""}>Officer</option><option ${p?.type === "Representative" ? "selected" : ""}>Representative</option></select></div>
+      <div class="field"><label>Display order</label><input class="input" type="number" min="1" name="order" value="${p?.order ?? C.positions.length + 1}"></div>
+      <div class="field span-2"><label for="seats">Number of winners</label><select class="select" id="seats" name="seats" aria-describedby="seatsHint">${[1, 2, 3, 4, 5].map((n) => `<option value="${n}" ${(p?.seats || 1) === n ? "selected" : ""}>${n}${n === 1 ? " (usual)" : ""}</option>`).join("")}</select>
+        <span class="hint" id="seatsHint">e.g. 2 for Business Manager or Peace Officer. Each voter can pick up to this many, and the top this many win.</span></div>
+      <div class="field span-2"><label>Department</label><select class="select" name="dept">${C.depts.map((d) => `<option ${(p?.dept ?? "College") === d ? "selected" : ""}>${esc(d)}</option>`).join("")}<option value="" ${p && !p.dept ? "selected" : ""}>Both departments</option></select></div>
+      <div class="field"><label>Eligible program</label><select class="select" name="course"></select></div>
+      <div class="field"><label>Eligible level</label><select class="select" name="year"></select></div>
+      <p class="small muted span-2">Only students in the chosen department, program and level will see this position on their ballot.</p>
+    </form>`,
+    foot: `<button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary" id="save">${p ? "Save" : "Add position"}</button>`,
+    onMount: (el, close) => {
+      const dept = $("[name=dept]", el), course = $("[name=course]", el), year = $("[name=year]", el);
+      const fillCourses = (sel) => { course.innerHTML = `<option value="">All programs</option>` + courseOptions(sel, dept.value); };
+      const fillYears = (sel) => {
+        const ys = course.value ? levelsOf(course.value) : levelsInDept(dept.value);
+        year.innerHTML = `<option value="">All levels</option>` + ys.map((y) => `<option value="${y}" ${sel === y ? "selected" : ""}>${yearLabel(y)}</option>`).join("");
+      };
+      dept.onchange = () => { fillCourses(""); fillYears(null); };
+      course.onchange = () => fillYears(Number(year.value) || null);
+      fillCourses(p?.course || ""); fillYears(p?.year ?? null);
+      $("#save", el).onclick = () => {
+        const b = formData($("#f", el));
+        b.year = b.year ? Number(b.year) : null; b.order = Number(b.order) || null; b.course = b.course || null; b.dept = b.dept || null; b.seats = Number(b.seats) || 1;
+        save(p ? `/api/admin/positions/${p.id}` : "/api/admin/positions", p ? "PUT" : "POST", b, close);
+      };
+    },
+  });
+}
+
+// ---------------- Candidates ----------------
+function paneCandidates() {
+  $("#pane").innerHTML = `
+    <div class="card" style="overflow:hidden">
+      <div class="card-head"><h3>Assigned candidates</h3><span class="small muted">Photos and details appear on eligible voters' ballots.</span>
+        <button class="btn btn-primary btn-sm" onclick="candidateForm()" ${dis()}>${icon("plus")} Add candidate</button></div>
+      <div class="filters">
+        <label class="search"><span class="sr-only">Search</span>${icon("search")}<input class="input" id="cq" placeholder="Search candidate name" value="${esc(CF.q)}"></label>
+        <select class="select" id="cpos" aria-label="Position"><option value="">All positions</option>${C.positions.map((p) => `<option value="${p.id}" ${String(p.id) === CF.position ? "selected" : ""}>${esc(posLabel(p))}</option>`).join("")}</select>
+        <select class="select" id="cparty" aria-label="Party-list"><option value="">All party-lists</option>${C.partylists.map((p) => `<option value="${p.id}" ${String(p.id) === CF.partylist ? "selected" : ""}>${esc(p.name)}</option>`).join("")}<option value="ind" ${CF.partylist === "ind" ? "selected" : ""}>Independent</option></select>
+      </div>
+      <div class="table-scroll">
+        <table class="table">
+          <thead><tr><th>Candidate</th><th>Party-list</th><th>Program · Level · Block / Section</th><th>Platform</th><th class="num">Actions</th></tr></thead>
+          <tbody id="crows"></tbody>
+        </table>
+      </div>
+    </div>`;
+  $("#cq").oninput = (e) => { CF.q = e.target.value; candRows(); };
+  $("#cpos").onchange = (e) => { CF.position = e.target.value; candRows(); };
+  $("#cparty").onchange = (e) => { CF.partylist = e.target.value; candRows(); };
+  candRows();
+}
+
+function candRows() {
+  const q = CF.q.trim().toLowerCase();
+  const list = C.candidates.filter((c) =>
+    (!CF.position || String(c.positionId) === CF.position) &&
+    (!CF.partylist || (CF.partylist === "ind" ? c.partylistId == null : String(c.partylistId) === CF.partylist)) &&
+    (!q || c.name.toLowerCase().includes(q)));
+  let html = "";
+  C.positions.forEach((p) => {
+    const rows = list.filter((c) => c.positionId === p.id);
+    if (!rows.length) return;
+    html += `<tr class="group"><td colspan="5">${esc(p.name)} · ${esc(p.scope)}</td></tr>`;
+    rows.forEach((c) => {
+      const pl = partyOf(C.partylists, c.partylistId);
+      html += `<tr>
+        <td><div class="row">${avatar(c.name, c.photo, pl.color, "avatar-sm")}<b style="font-weight:500">${esc(c.name)}</b></div></td>
+        <td>${partyTag(pl)}</td>
+        <td>${esc(c.course)} · ${yearLabel(c.year)} · ${esc(secLabel(c.section))}</td>
+        <td class="small muted" style="white-space:normal;min-width:220px;max-width:340px">${esc(c.platform)}</td>
+        <td class="num"><span class="menu"><button class="icon-btn" data-cmenu="${c.id}" aria-label="Candidate actions">${icon("more")}</button></span></td></tr>`;
+    });
+  });
+  $("#crows").innerHTML = html || `<tr><td colspan="5"><div class="empty">${C.candidates.length ? "No candidates match." : "No candidates yet. Click <b>Add candidate</b> to assign one to a position."}</div></td></tr>`;
+  reveal($("#crows"));
+  $$("[data-cmenu]").forEach((b) => (b.onclick = (e) => {
+    e.stopPropagation();
+    const c = C.candidates.find((x) => x.id === Number(b.dataset.cmenu));
+    popMenu(b, [["Edit candidate", "edit", () => candidateForm(c)], ["Change photo", "upload", () => uploadPhoto(c)], ["Delete candidate", "trash", () => delItem(`/api/admin/candidates/${c.id}`, `Delete ${c.name}?`, "This removes the candidate from the ballot."), true]]);
+  }));
+}
+
+async function candidateForm(c) {
+  let L;
+  try { L = await lookups(); } catch (e) { return toast(e.message, "error"); }
+  const posOpts = C.depts.concat([""]).map((d) => {
+    const ps = C.positions.filter((p) => (p.dept || "") === d);
+    return ps.length ? `<optgroup label="${esc(d || "Both departments")}">${ps.map((p) => `<option value="${p.id}" data-dept="${esc(p.dept || "")}" data-course="${esc(p.course || "")}" data-year="${p.year || ""}" ${c?.positionId === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</optgroup>` : "";
+  }).join("");
+  const plOpts = `<option value="">Independent</option>` + C.partylists.map((p) => `<option value="${p.id}" ${c?.partylistId === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("");
+  openModal({
+    title: c ? "Edit candidate" : "Add & assign a candidate",
+    body: `<form id="f" class="form-grid">
+      <div class="field span-2"><label>Candidate full name</label><input class="input" name="name" value="${esc(c?.name || "")}" required></div>
+      <div class="field"><label>Assign to position</label><select class="select" name="positionId">${posOpts}</select></div>
+      <div class="field"><label>Party-list</label><select class="select" name="partylistId">${plOpts}</select></div>
+      <div class="field span-2"><label>Program</label><select class="select" name="course"></select></div>
+      <div class="field"><label>Level</label><select class="select" name="year"></select></div>
+      ${sectionFieldHtml(c?.section)}
+      <div class="field span-2"><label>Platform</label><textarea class="input" name="platform" placeholder="One or two lines shown on the ballot">${esc(c?.platform || "")}</textarea></div>
+      <p class="small muted span-2">The candidate must match the position's eligibility (for example, a BSIT Representative must be a BSIT student).</p>
+    </form>`,
+    foot: `<button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary" id="save">${c ? "Save" : "Add candidate"}</button>`,
+    onMount: (el, close) => {
+      const pos = $("[name=positionId]", el), course = $("[name=course]", el), year = $("[name=year]", el);
+      const fillYears = (want) => {
+        const o = pos.selectedOptions[0];
+        let ys = levelsOf(course.value);
+        if (o?.dataset.year) ys = ys.filter((y) => String(y) === o.dataset.year);
+        year.innerHTML = ys.map((y) => `<option value="${y}" ${want === y ? "selected" : ""}>${yearLabel(y)}</option>`).join("");
+      };
+      // Program list follows the position: only its department, or locked to its program.
+      const sync = (first) => {
+        const o = pos.selectedOptions[0], keep = first ? c?.course : course.value;
+        course.innerHTML = courseOptions(o?.dataset.course || keep, o?.dataset.dept || "");
+        if (o?.dataset.course) course.value = o.dataset.course;
+        course.disabled = !!o?.dataset.course;
+        fillYears(first ? c?.year : Number(year.value));
+      };
+      const refillSec = wireSection(el, L, () => course.value, () => year.value);
+      const comboIn = combo(course, { placeholder: "Search programs…" });
+      const lockCombo = () => { if (comboIn) comboIn.disabled = course.disabled; };
+      pos.onchange = () => { sync(false); lockCombo(); refillSec(true); };
+      course.onchange = () => { fillYears(Number(year.value)); refillSec(true); };
+      year.onchange = () => refillSec(true);
+      sync(true); lockCombo(); refillSec(false);
+      $("#save", el).onclick = () => {
+        if (!$("[name=name]", el).value.trim()) return toast("Enter the candidate's name.", "error");
+        if (!sectionValid(el)) return;
+        course.disabled = false;
+        const b = formData($("#f", el)); sync(); lockCombo();
+        b.positionId = Number(b.positionId); b.partylistId = b.partylistId ? Number(b.partylistId) : null; b.year = Number(b.year);
+        save(c ? `/api/admin/candidates/${c.id}` : "/api/admin/candidates", c ? "PUT" : "POST", b, close);
+      };
+    },
+  });
+}
+
+// Drag-and-drop image upload for a candidate photo or a party-list logo.
+function imageModal({ title, current, hint, url, removeUrl, maxMb, done }) {
+  openModal({
+    title,
+    body: `<div class="drop" id="dz"><img class="thumb" id="th" src="${esc(current || "/img/avatar-default.svg")}" alt=""><span><b>Drag a picture here</b><span class="small">or click to choose one. ${esc(hint)}</span></span></div>
+      <p class="small muted" style="margin-top:10px" id="st"></p>`,
+    foot: `${current && removeUrl ? `<button class="btn btn-ghost" id="rm" style="margin-right:auto">${icon("trash")} Remove</button>` : ""}<button class="btn btn-ghost" data-close>Close</button>`,
+    onMount: (el, close) => {
+      dropZone($("#dz", el), {
+        maxMb,
+        onFile: async (f) => {
+          $("#th", el).src = previewFile(f);
+          $("#st", el).textContent = "Uploading…";
+          const fd = new FormData(); fd.append("file", f);
+          try { await api(url, { body: fd }); close(); toast("Picture saved.", "ok"); done(); }
+          catch (e) { $("#st", el).textContent = ""; $("#th", el).src = current || "/img/avatar-default.svg"; toast(e.message, "error"); }
+        },
+      });
+      $("#rm", el)?.addEventListener("click", async () => { try { await api(removeUrl, { method: "DELETE" }); close(); toast("Picture removed.", "ok"); done(); } catch (e) { toast(e.message, "error"); } });
+    },
+  });
+}
+function uploadPhoto(c) {
+  imageModal({ title: `Photo · ${c.name}`, current: c.photo, hint: "JPG, PNG or WEBP, up to 5 MB. A square photo of the face works best.", maxMb: 5,
+    url: `/api/admin/candidates/${c.id}/photo`, removeUrl: `/api/admin/candidates/${c.id}/photo`, done: load });
+}
+function uploadLogo(p) {
+  imageModal({ title: `Logo · ${p.name}`, current: p.logo, hint: "JPG, PNG or WEBP, up to 3 MB. A square logo works best; it shows on the party-list buttons.", maxMb: 3,
+    url: `/api/admin/partylists/${p.id}/logo`, removeUrl: `/api/admin/partylists/${p.id}/logo`, done: load });
+}
+
+// ---------------- Preview ----------------
+function previewBallot() {
+  openModal({
+    title: "Preview ballot",
+    wide: true,
+    body: `<div class="form-grid" style="margin-bottom:14px">
+      <div class="field"><label>Program</label><select class="select" id="pc">${courseOptions(C.courses[0]?.code, "")}</select></div>
+      <div class="field"><label>Level</label><select class="select" id="py"></select></div></div>
+      <div id="pv"></div>`,
+    onMount: (el) => {
+      const fillYears = () => { $("#py", el).innerHTML = levelsOf($("#pc", el).value).map((y) => `<option value="${y}">${yearLabel(y)}</option>`).join(""); };
+      const draw = () => {
+        const course = $("#pc", el).value, year = Number($("#py", el).value);
+        const dept = C.courses.find((c) => c.code === course)?.dept;
+        const ps = C.positions.filter((p) => (!p.dept || p.dept === dept) && (!p.course || p.course === course) && (!p.year || p.year === year));
+        $("#pv", el).innerHTML = ps.map((p) => `<div style="padding:10px 0;border-top:1px solid var(--border-2)"><b>${esc(p.name)}</b> <span class="small muted">· ${esc(p.scope)}</span>
+          <div class="row wrap" style="margin-top:8px;gap:8px">${C.candidates.some((c) => c.positionId === p.id) ? "" : '<span class="small faint">No candidates yet</span>'}${C.candidates.filter((c) => c.positionId === p.id).map((c) => partyTag({ ...partyOf(C.partylists, c.partylistId), name: c.name })).join("")}<span class="pill">Abstain</span></div></div>`).join("") || '<div class="empty">No positions for this group.</div>';
+      };
+      $("#pc", el).onchange = () => { fillYears(); draw(); }; $("#py", el).onchange = draw; fillYears(); draw();
+    },
+  });
+}
+
+// ---------------- shared ----------------
+function popMenu(btn, items) {
+  $$(".menu-pop").forEach((m) => m.remove());
+  const pop = document.createElement("div");
+  pop.className = "menu-pop";
+  items.forEach(([label, ic, fn, danger], i) => {
+    const b = document.createElement("button");
+    b.innerHTML = `${icon(ic)} ${esc(label)}`;
+    if (danger) b.className = "danger";
+    if (locked) { b.disabled = true; b.title = LOCK_MSG(); }
+    b.onclick = () => { pop.remove(); fn(); };
+    pop.appendChild(b);
+  });
+  btn.parentElement.appendChild(pop);
+  const scroller = btn.closest(".table-scroll");
+  if (scroller && btn.getBoundingClientRect().bottom + 140 > scroller.getBoundingClientRect().bottom) { pop.style.top = "auto"; pop.style.bottom = "100%"; }
+}
+
+async function save(url, method, body, close) {
+  try { await api(url, { method, body }); close(); toast("Saved.", "ok"); load(); }
+  catch (e) { toast(e.message, "error"); }
+}
+
+async function delItem(url, title, msg) {
+  if (!(await confirmModal(title, msg, "Delete", true))) return;
+  try { await api(url, { method: "DELETE" }); toast("Deleted.", "ok"); load(); }
+  catch (e) { toast(e.message, "error"); }
+}
+</script>
+</body>
+</html>

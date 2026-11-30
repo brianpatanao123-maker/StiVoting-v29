@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Homepage · STI Voting Admin</title>
+  <link rel="icon" href="/img/favicon-64.png">
+  <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
+  <script src="/js/loader.js?v=56"></script>
+  <link rel="stylesheet" href="/css/app.css?v=56">
+</head>
+<body>
+<script src="/vendor/gsap.min.js"></script>
+<script src="/js/app.js?v=56"></script>
+<script>
+let ME, O, H = [];
+
+(async function () {
+  ME = await adminShell("home", "Homepage");
+  if (!ME) return;
+  await load();
+  window._timer = refreshTimer("#tick", 30, load);
+})();
+
+async function load(quiet) {
+  try {
+    [O, H] = await Promise.all([api("/api/admin/overview"), api("/api/admin/history/").catch(() => [])]);
+  } catch (e) { if (e.status === 401) location.href = "/admin/login.html"; else toast(e.message, "error"); return; }
+  if (quiet) { $$("[data-live]").forEach((el) => (el.textContent = el.dataset.live === "voted" ? fmtNum(O.voted) : fmtPct(O.voted, O.eligible))); return; }
+  render();
+}
+
+function render() {
+  const e = O.election, hour = new Date().getHours();
+  const hello = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const cands = O.results.reduce((a, r) => a + r.candidates.length, 0);
+  const empty = O.results.filter((r) => !r.candidates.length).length;
+  const turnout = pct(O.voted, O.eligible);
+  const r = 46, len = 2 * Math.PI * r;
+  const todo = [
+    ME.usingDefaultPassword && ["key", "Change the default admin password", "/admin/profile.html#account"],
+    !ME.email && ["mail", "Add your e-mail so you can reset your password", "/admin/profile.html#account"],
+    ME.pendingAdmins && ["users", `${ME.pendingAdmins} admin request${ME.pendingAdmins > 1 ? "s" : ""} waiting for approval`, "/admin/settings.html#admins"],
+    empty && ["list", `${empty} position${empty > 1 ? "s have" : " has"} no candidates`, "/admin/candidates.html#candidates"],
+    !O.eligible && ["users", "Add or import voters", "/admin/voters.html"],
+  ].filter(Boolean);
+  const npos = O.results.length, nparty = O.partylists.length;
+  // App launcher, grouped like folders. [icon, title, subtitle, link, meta, quick-add link]
+  const GROUPS = [
+    ["Election", [
+      ["calendar", "Election", "Schedule, status and details", "/admin/settings.html#election", statusPill(e.status)],
+      ["screen", "Presentation", "Live results slideshow", "/admin/settings.html#presentation", ""],
+      ["chart", "Results", "Leaderboard by position", "/admin/results.html", ""],
+      ["grid", "Overview", "Statistics and printable report", "/admin/overview.html", ""],
+      ["pie", "Turnout Program", "Who voted, by program", "/admin/overview.html#turnout", `<b data-live="pct">${fmtPct(O.voted, O.eligible)}</b>`],
+    ]],
+    ["Ballot", [
+      ["list", "Positions", "Offices on the ballot", "/admin/candidates.html#positions", `${npos}`, "/admin/candidates.html?add=position#positions"],
+      ["ballot", "Candidates", "Who is running", "/admin/candidates.html#candidates", `${fmtNum(cands)}`, "/admin/candidates.html?add=candidate#candidates"],
+      ["flag", "Party-lists", "Slates and logos", "/admin/candidates.html#partylists", `${nparty}`, "/admin/candidates.html?add=partylist#partylists"],
+    ]],
+    ["People", [
+      ["users", "Voters & codes", "Register and print codes", "/admin/voters.html", fmtNum(O.eligible), "/admin/voters.html?add=1"],
+      ["upload", "Import voters", "From Excel or CSV", "/admin/voters.html?add=import", ""],
+      ["flag", "Organizations", "Every election in the system", "/admin/organizations.html", "", ME.isOwner ? "/admin/organizations.html?add=1" : ""],
+      ["shield", "Admins", "Approve and manage access", "/admin/settings.html#admins", ME.pendingAdmins ? `<span class="app-alert">${ME.pendingAdmins} waiting</span>` : ""],
+    ]],
+    ["Records & system", [
+      ["clock", "History and Data", "Past elections, CSV, reset", "/admin/settings.html#data", `${H.length}`],
+      ["search", "Search", "Find anything", "javascript:openSearch()", "<kbd>Ctrl K</kbd>"],
+      ["mail", "Email", "Codes and password resets", "/admin/settings.html#email", ""],
+      ["gear", "Settings", "Security, colors, account", "/admin/settings.html#security", ""],
+    ]],
+  ];
+  const card = ([ic, t, sub, href, meta, add], i) => `
+    <div class="app" data-enter="${i + 2}">
+      <a class="app-link" href="${href}" ${href.startsWith("javascript:") ? `onclick="${href.slice(11)};return false"` : ""}><span class="sr-only">${t}</span></a>
+      ${add ? `<a class="app-add" href="${add}" title="Add new" aria-label="Add new ${t.toLowerCase()}">${icon("plus")}</a>` : ""}
+      <b>${t}</b><span class="app-sub">${sub}</span>
+      <span class="app-foot"><span class="app-ico">${icon(ic)}</span><span class="app-meta">${meta || ""}</span></span>
+    </div>`;
+  let n = 0;
+  $("#content").innerHTML = `
+    <div class="home-hero" data-enter="1">
+      <div class="grow">
+        <p class="muted">${hello}, ${esc(firstName(ME.name))} · ${esc(new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }))}</p>
+        <h1>${esc(e.name)}</h1>
+        <p class="muted">${esc(e.schoolYear)} · ${esc(fmtDate(e.date))} · ${esc(fmtTime(e.opens))} – ${esc(fmtTime(e.closes))}</p>
+        <div class="row wrap" style="margin-top:16px">
+          ${statusPill(e.status)}
+          ${e.status === "Open" ? `<button class="btn btn-danger" onclick="setVoting('close')">${icon("lock")} Close voting</button>` : `<button class="btn btn-accent" onclick="setVoting('open')">${icon("flag")} ${e.status === "Closed" ? "Reopen voting" : "Open voting"}</button>`}
+          <span class="refresh-tick" id="tick"><span data-left>Next update in 30s</span><i></i></span>
+        </div>
+      </div>
+      <div class="home-ring" aria-label="Turnout ${fmtPct(O.voted, O.eligible)}">
+        <svg viewBox="0 0 110 110"><circle class="track" cx="55" cy="55" r="${r}"/><circle class="value" cx="55" cy="55" r="${r}" stroke-dasharray="${len.toFixed(1)}" style="stroke-dashoffset:${len.toFixed(1)}" data-offset="${(len * (1 - turnout / 100)).toFixed(1)}"/></svg>
+        <div><b data-live="voted">${fmtNum(O.voted)}</b><small>of ${fmtNum(O.eligible)} voted</small></div>
+      </div>
+    </div>
+
+    <section class="apps" aria-label="Apps">
+      <div class="apps-top"><span class="apps-label">Apps</span><button class="apps-search" type="button" onclick="openSearch()">${icon("search")} Search <kbd>Ctrl K</kbd></button></div>
+      <div class="app-groups">
+        ${GROUPS.map(([label, items]) => `<div class="app-group"><div class="apps-label">${label}</div><div class="app-row">${items.map((it) => card(it, n++)).join("")}</div></div>`).join("")}
+      </div>
+    </section>
+
+    <div class="home-cols">
+      <section class="card" data-enter="8">
+        <div class="card-head"><h3>Needs attention</h3>${todo.length ? `<span class="pill pill-amber">${todo.length}</span>` : '<span class="pill pill-green">All clear</span>'}</div>
+        ${todo.length ? todo.map(([ic, t, href]) => `<a class="todo" href="${href}">${icon(ic)}<span class="grow">${esc(t)}</span>${icon("arrow")}</a>`).join("")
+          : `<div class="card-body muted">Nothing to fix. The election is ready.</div>`}
+      </section>
+      <section data-enter="9">
+        <div class="apps-label" style="margin-bottom:10px">${e.status === "Open" ? "Ongoing election" : "Current election"}</div>
+        <a class="elec-card" href="/admin/settings.html#election">
+          <span class="elec-banner" id="elecBanner"></span>
+          <span class="elec-body">
+            <span class="elec-chip ${e.status.toLowerCase()}">${e.status === "Open" ? "Ongoing" : e.status === "Closed" ? "Closed" : e.status === "Scheduled" ? "Scheduled" : "Draft"}</span>
+            <b>${esc(e.name)}</b>
+            <span class="elec-tags"><span>${esc(e.schoolYear)}</span><span>${esc(fmtDate(e.date))}</span><span>${npos} positions</span><span>${fmtNum(O.eligible)} voters</span></span>
+          </span>
+        </a>
+      </section>
+    </div>`;
+  enterTimeline($("#content"));
+  Site.load().then((x) => { const b = $("#elecBanner"); if (b && x.banner) b.style.backgroundImage = `url("${x.banner}")`; });
+  requestAnimationFrame(() => requestAnimationFrame(() => $$(".home-ring .value").forEach((c) => (c.style.strokeDashoffset = c.dataset.offset))));
+}
+
+async function setVoting(action) {
+  const close = action === "close", reopen = O.election.status === "Closed";
+  const ok = await confirmModal(close ? "Close voting?" : reopen ? "Reopen voting?" : "Open voting?",
+    close ? "Students won't be able to submit ballots until you reopen voting." : "Students will be able to sign in and vote. The ballot is locked while voting is open.",
+    close ? "Close voting" : reopen ? "Reopen voting" : "Open voting", close);
+  if (!ok) return;
+  try { await api(`/api/admin/election/${action}`, { method: "POST" }); toast(close ? "Voting closed." : "Voting is open.", "ok"); location.reload(); }
+  catch (e) { toast(e.message, "error"); }
+}
+</script>
+</body>
+</html>

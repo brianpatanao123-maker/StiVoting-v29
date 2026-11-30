@@ -1,0 +1,126 @@
+STI VOTING — RUNNING THE ELECTION FROM YOUR LAPTOP (LOCAL NETWORK)
+=====================================================================
+
+Your laptop is the SERVER: it runs the STI Voting app and the SQL Server database.
+The other computers are VOTING COMPUTERS: they only need a web browser (Chrome or Edge)
+and must be on the same network as the laptop.
+
+
+WHAT TO INSTALL ON THE LAPTOP (all free)
+----------------------------------------
+  1. SQL Server 2022 Express     https://www.microsoft.com/sql-server/sql-server-downloads
+                                 choose "Express" > "Basic". Note the server name it shows at the
+                                 end (usually  localhost\SQLEXPRESS ).
+  2. SQL Server Management Studio (SSMS)
+                                 https://aka.ms/ssmsfullsetup
+  3. .NET 8 SDK                  https://dotnet.microsoft.com/download/dotnet/8.0
+                                 ".NET SDK 8.0.x" > Windows > x64 installer.
+  Restart the laptop after installing.
+
+On each voting computer: Chrome or Edge. Nothing else.
+
+Network: a Wi-Fi router or switch that the laptop and all voting computers connect to.
+  BEST: your own router (no internet needed on election day). School Wi-Fi often blocks
+  computers from seeing each other ("client isolation") — test it first. Windows "Mobile hotspot"
+  also works but allows only about 8 devices.
+
+
+STEP 1 — CREATE THE DATABASE (once)
+-----------------------------------
+  1. Open SSMS. Server name: localhost\SQLEXPRESS   Authentication: Windows Authentication.
+     (If "Trust server certificate" appears, tick it.) Click Connect.
+  2. File > Open > File…  > choose  Database\StiVotingDB.sql  (in this project folder).
+  3. Press Execute (F5). You should see "StiVotingDB is ready".
+     Refresh "Databases" on the left: StiVotingDB with its tables is there.
+
+  The tables start empty. The app fills them on its first start:
+  1,896 students (with Voter IDs and voting codes), programs, positions and the admin account.
+  If you used the earlier version of the app, its data (App_Data folder) is copied in instead,
+  so Voter IDs and codes you already handed out stay the same.
+
+  Server name is different?  (e.g. you installed "Developer" edition → localhost)
+  Open appsettings.json and change   Server=localhost\\SQLEXPRESS   in "StiVotingDb".
+  (In that file a backslash is written twice: localhost\\SQLEXPRESS.)
+
+
+STEP 2 — LET OTHER COMPUTERS CONNECT (once)
+-------------------------------------------
+  1. Set the network to PRIVATE:
+       Settings > Network & internet > Wi-Fi (or Ethernet) > click your network > "Private network".
+  2. Right-click  Server\1-ALLOW-FIREWALL.bat  >  "Run as administrator".
+  3. Give the laptop a fixed address: router admin page > DHCP / "Address reservation".
+     (If you can't, just check the address each morning — it's shown when the server starts.)
+  4. Power: Settings > System > Power > "When plugged in, put my device to sleep" = Never.
+     Pause Windows Update for 1 week.
+
+
+STEP 3 — FIRST START (with internet, once)
+------------------------------------------
+  Double-click  Server\2-START-SERVER.bat   (or open StiVoting.csproj in Visual Studio and press F5).
+  Tip: double-click  Server\4-MAKE-DESKTOP-SHORTCUT.bat  once to get a LoVote icon on the desktop
+  that does the same and opens the admin sign-in by itself.
+  The first time, .NET downloads the SQL Server driver, so be online. You'll see:
+
+      [sql] Database filled: 1896 voters, 26 positions, 0 candidates.
+      Admin (this laptop only):  http://localhost:5080/admin/login.html
+      Voters on the network open:  http://192.168.1.10:5080
+
+  Then on the laptop: open the Admin address, sign in (username admin, password shown in this window) and
+  CHANGE THE ADMIN PASSWORD (Overview > "Admin password").
+  Add party-lists and candidates in "Positions & candidates".
+
+
+ELECTION DAY
+------------
+  1. Make sure SQL Server is running (it starts with Windows automatically).
+  2. Double-click  Server\2-START-SERVER.bat.  KEEP THE BLACK WINDOW OPEN all day.
+  3. Admin > Overview > "Open voting".
+  4. On every voting computer open the "Voters on the network" address in Chrome/Edge.
+  5. Give students their Voter ID and code
+     (Admin > Voters > choose program > Show codes > Export CSV with codes > print).
+  6. Every few hours and at the end: double-click  Server\3-BACKUP-DATA.bat
+     and copy the .bak file to a USB drive.
+  7. At closing time: Admin > Overview > "Close voting", then "Print summary". Back up again.
+
+
+LOOKING AT THE DATA IN SSMS
+---------------------------
+  Tables: Voters, Courses, Positions, Partylists, Candidates, VoteTallies (vote totals),
+          RemovedVoters, Admins, ElectionSettings, DataProtectionKeys (encryption keys).
+  Ready-made views:
+      SELECT * FROM dbo.vw_Results ORDER BY SortOrder, Votes DESC;   -- results per position
+      SELECT * FROM dbo.vw_Turnout ORDER BY Department, CourseCode, YearLevel, Section;
+  Secret ballot: the database never stores who voted for whom — only how many votes each
+  candidate got (VoteTallies) and whether each student has voted (Voters.HasVoted).
+
+  Please change data through the admin pages. If you edit rows directly in SSMS while the app
+  is running, restart the app afterwards (it keeps a working copy in memory).
+
+
+SAFETY ON SHARED VOTING COMPUTERS (built in)
+--------------------------------------------
+  - Admin pages only open on the server laptop.
+  - A student who walks away from the ballot is signed out after 5 minutes.
+  - The receipt page signs the student out automatically after 60 seconds.
+  - Each Voter ID can vote only once. If saving to SQL Server ever fails, the vote is NOT counted
+    and the student sees an error and can simply try again.
+
+
+IF SOMETHING GOES WRONG
+-----------------------
+  The server window says "Can't use the SQL Server database":
+    - Is SQL Server running?  Windows search "Services" > "SQL Server (SQLEXPRESS)" > Start.
+    - Did you run Database\StiVotingDB.sql in SSMS?
+    - Does the server name in appsettings.json match the one you use in SSMS?
+  "error NU1301 / unable to load the service index" on first start: the laptop needs internet
+    once to download the SQL Server driver.
+  Voting computers can't open the page:
+    - Same network? Firewall script run as administrator? Network set to Private?
+    - School Wi-Fi may block device-to-device traffic: use your own router or the hotspot.
+    - Is the black server window still open?
+  Students see "Couldn't save to the database": SQL Server stopped — start it (Services) and
+    they can vote again; nothing was half-saved.
+  The address changed: restart 2-START-SERVER.bat and use the new address.
+
+Moving to another laptop: back up StiVotingDB (.bak), restore it in SSMS on the new laptop
+(right-click Databases > Restore Database…), copy the project folder, and start the server.

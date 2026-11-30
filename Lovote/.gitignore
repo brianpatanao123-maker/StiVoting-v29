@@ -1,0 +1,40 @@
+# Secrets: passwords, keys and tokens
+appsettings.Production.json
+appsettings.Local.json
+appsettings.*.local.json
+secrets.json
+.env
+.env.*
+*.pfx
+*.p12
+*.pem
+*.key
+*.publishsettings
+*.pubxml.user
+
+# Databases and backups (voters, voting codes, votes, encryption keys)
+*.bak
+*.mdf
+*.ldf
+*.ndf
+*.bacpac
+*.dacpac
+Backups/
+
+# Student data and private files
+SeedData/
+App_Data/
+wwwroot/uploads/
+*.xls
+*.csv
+*.log
+
+# Made by .NET and Visual Studio
+bin/
+obj/
+.vs/
+*.user
+*.suo
+
+# Shortcuts hold this computer's name and folders
+*.lnk

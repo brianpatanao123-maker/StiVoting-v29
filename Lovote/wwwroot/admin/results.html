@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Results · STI Voting Admin</title>
+  <link rel="icon" href="/img/favicon-64.png">
+  <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
+  <script src="/js/loader.js?v=56"></script>
+  <link rel="stylesheet" href="/css/app.css?v=56">
+  <style>
+    .standing { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 0; }
+    .standing > div { display: flex; gap: 12px; align-items: center; padding: 14px 20px; border-top: 1px solid var(--border-2); }
+    .standing .sw { width: 10px; align-self: stretch; border-radius: 3px; background: var(--c); flex: none; }
+    .standing b.n { font-family: var(--font-head); font-size: 22px; margin-left: auto; text-align: right; line-height: 1.1; }
+    .standing b.n small { display: block; font-family: var(--font); font-weight: 400; font-size: 11.5px; color: var(--muted); }
+    @media print { .lb-grid { grid-template-columns: 1fr 1fr; } .lb-grid .card { break-inside: avoid; } }
+  </style>
+</head>
+<body>
+<script src="/js/app.js?v=56"></script>
+<script>
+let O, filter = "all";
+
+(async function () {
+  if (!(await adminShell("results", "Results"))) return;
+  await load();
+})();
+
+async function load(quiet) {
+  try { O = await api("/api/admin/overview"); }
+  catch (e) { if (e.status === 401) location.href = "/admin/login.html"; else toast(e.message, "error"); return; }
+  const y = scrollY;
+  if (quiet) document.body.classList.add("no-anim");
+  render();
+  if (quiet) { scrollTo(0, y); $$("[data-count]").forEach((el) => { el.dataset.counted = "1"; el.textContent = Number(el.dataset.count).toLocaleString(undefined, { maximumFractionDigits: +(el.dataset.decimals || 0), minimumFractionDigits: +(el.dataset.decimals || 0) }) + (el.dataset.suffix || ""); }); $$(".ring .value").forEach((c) => (c.style.strokeDashoffset = c.dataset.offset)); requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.remove("no-anim"))); }
+  else { reveal($("#content")); requestAnimationFrame(() => requestAnimationFrame(() => $$(".ring .value").forEach((c) => (c.style.strokeDashoffset = c.dataset.offset)))); }
+  if (!window._timer && O.election.status === "Open") window._timer = refreshTimer("#tick", 30, load);
+}
+
+function render() {
+  const e = O.election, final = e.status === "Closed";
+  $("#content").innerHTML = `
+    <div class="print-only" style="margin-bottom:12px"><p class="muted">${esc(e.campus)} · printed ${esc(new Date().toLocaleString())}</p></div>
+    <div class="page-head">
+      <div class="grow">
+        <h1>Results</h1>
+        <p class="muted">${esc(e.name)}, ${esc(e.schoolYear)}. ${final
+          ? "Voting is closed. These are the final counts."
+          : e.status === "Open" ? "Voting is still open, so these counts will change. The page refreshes every 30 seconds."
+          : "Voting hasn't opened yet."}</p>
+      </div>
+      <div class="row wrap no-print">
+        ${e.status === "Open" ? `<span class="refresh-tick" id="tick"><span data-left>Next update in 30s</span><i></i></span>` : `<span class="small faint">Updated ${new Date(O.updated).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>`}
+        <button class="btn btn-ghost btn-sm" onclick="window._timer ? window._timer(true) : load()">${icon("refresh")} Refresh</button>
+        <a class="btn btn-ghost btn-sm" href="/api/admin/results.csv" download>${icon("download")} Export CSV</a>
+        <button class="btn btn-primary btn-sm" onclick="window.print()">${icon("print")} Print</button>
+      </div>
+    </div>
+
+    <div class="row between wrap no-print" style="margin-bottom:16px">
+      <div class="chips" role="group" aria-label="Show">
+        ${[["all", "All positions"], ["College", "College"], ["Basic Education", "Basic Education"]].map(([k, l]) => `<button class="chip" data-f="${k}" aria-pressed="${k === filter}">${l}</button>`).join("")}
+      </div>
+      <div class="turnout-box">${(() => { const r = 34, len = 2 * Math.PI * r, off = len * (1 - pct(O.voted, O.eligible) / 100);
+          return `<span class="ring-wrap"><svg class="ring lg" viewBox="0 0 84 84" aria-hidden="true"><circle class="track" cx="42" cy="42" r="${r}"/><circle class="value" cx="42" cy="42" r="${r}" stroke-dasharray="${len.toFixed(1)}" style="stroke-dashoffset:${len.toFixed(1)}" data-offset="${off.toFixed(1)}"/></svg><b data-count="${pct(O.voted, O.eligible).toFixed(1)}" data-decimals="1" data-suffix="%">${fmtPct(O.voted, O.eligible)}</b></span>`; })()}
+        <span class="small muted"><b style="color:var(--text);font-size:15px" data-count="${O.voted}">${fmtNum(O.voted)}</b> of ${fmtNum(O.eligible)}<br>students have voted</span></div>
+    </div>
+
+    ${O.partylists.length ? `<div class="card" style="margin-bottom:16px">
+      <div class="lb-head"><h3>Party-list standing</h3><span class="meta">Positions each party-list is ${final ? "winning" : "leading"}</span></div>
+      ${(() => { const tot = O.partylists.reduce((a, p) => a + p.votes, 0); return tot ? `<div class="share-strip" title="Share of candidate votes">${O.partylists.map((p, i) => `<span style="--c:${esc(p.color)};--i:${i};width:${pct(p.votes, tot)}%" title="${esc(p.name)}: ${fmtPct(p.votes, tot)}"></span>`).join("")}</div>` : ""; })()}
+      <div class="standing">${O.partylists.slice().sort((a, b) => b.leading - a.leading || b.votes - a.votes).map((p) => `
+        <div><span class="sw" style="--c:${esc(p.color)}"></span><span><b>${esc(p.name)}</b><br><span class="small muted">${p.candidates} candidate${p.candidates === 1 ? "" : "s"} · ${fmtNum(p.votes)} votes</span></span>
+        <b class="n"><span data-count="${p.leading}">${p.leading}</span><small>${final ? "won" : "leading"}</small></b></div>`).join("")}</div>
+    </div>` : ""}
+
+    <div class="lb-grid" id="board"></div>
+    <p class="small muted" style="margin-top:16px">Shares are out of all ballots for that position, abstentions included. College and Basic Education vote separately, and a representative is chosen only by students of that program.</p>`;
+  $$("[data-f]").forEach((b) => (b.onclick = () => {
+    filter = b.dataset.f;
+    $$("[data-f]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    board(); reveal($("#board"));
+  }));
+  board();
+}
+
+function board() {
+  const final = O.election.status === "Closed";
+  const list = O.results.filter((r) => filter === "all" || r.dept === filter);
+  $("#board").innerHTML = list.map((r) => {
+    let rank = 0, prev = null;
+    const rows = r.candidates.map((c, i) => {
+      if (c.votes !== prev) { rank = i + 1; prev = c.votes; }
+      const pl = partyOf(O.partylists, c.partylistId), st = standing(r, c), first = !!st;
+      const tag = st === "tie" ? '<span class="pill pill-amber">Tied</span>' : st ? `<span class="pill final-badge">${final ? "Winner" : "Leading"}</span>` : "";
+      return `<div class="lb-row ${first ? "first" : ""}">
+        <span class="lb-rank">${rank}</span>${avatar(c.name, c.photo, pl.color)}
+        <div class="who"><b>${esc(personName(c.name))}</b><div class="row wrap small muted" style="gap:6px;margin-top:2px">${partyTag(pl)} ${tag}</div>
+          <div class="bar"><span style="width:${pct(c.votes, r.total)}%"></span></div></div>
+        <div class="bar-col"><div class="bar"><span style="width:${pct(c.votes, r.total)}%"></span></div></div>
+        <div class="lb-votes"><span data-count="${c.votes}">${fmtNum(c.votes)}</span><small>${fmtPct(c.votes, r.total)}</small></div></div>`;
+    }).join("");
+    return `<section class="card">
+      <div class="lb-head"><h3>${esc(r.name)}</h3><span class="meta">${esc(r.scope)}${seatsNote(r)} · ${fmtNum(r.total)} of ${fmtNum(r.eligible)} voted</span></div>
+      ${rows || `<p class="small muted" style="padding:6px 20px 16px">No candidates. <a href="/admin/candidates.html#candidates">Add candidates</a></p>`}
+      <div class="lb-row abstain-row"><span class="lb-rank">–</span><span class="avatar" style="background:var(--surface-2)"></span>
+        <div class="who"><b style="font-weight:400">Abstained</b><div class="bar"><span style="width:${pct(r.abstain, r.total)}%;background:var(--faint)"></span></div></div>
+        <div class="bar-col"><div class="bar"><span style="width:${pct(r.abstain, r.total)}%;background:var(--faint)"></span></div></div>
+        <div class="lb-votes">${fmtNum(r.abstain)}<small>${fmtPct(r.abstain, r.total)}</small></div></div>
+    </section>`;
+  }).join("") || '<div class="card empty">No positions yet. Add them in <a href="/admin/candidates.html">Positions &amp; candidates</a>.</div>';
+}
+</script>
+</body>
+</html>

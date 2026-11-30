@@ -1,0 +1,756 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Settings · STI Voting Admin</title>
+  <link rel="icon" href="/img/favicon-64.png">
+  <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
+  <script src="/js/loader.js?v=56"></script>
+  <link rel="stylesheet" href="/css/app.css?v=56">
+</head>
+<body>
+<script src="/js/app.js?v=56"></script>
+<script>
+let ME, E, S;
+const SECTIONS = {
+  election: ["Election", "Election details, schedule and voting status."],
+  presentation: ["Presentation", "The live results slideshow for the projector, and its share link."],
+  data: ["History and Data", "Past elections, downloads, and resetting for the next election."],
+  email: ["Email Settings", "The e-mail account that sends verification and password-reset codes."],
+  admins: ["Admin Management", "Invite admins and manage who can run the election."],
+  security: ["Security Settings", "Sign-in rules, automatic sign-out, and Google / Microsoft sign-in."],
+  appearance: ["Appearance", "Dark mode, system colors, the loading screen and the voters' front page."],
+  about: ["About LoVote", "Version, this server, and the people and tools behind the system."],
+};
+// E-mail, username and password moved to My profile → Account; keep old links working.
+if (location.hash === "#account") location.replace("/admin/profile.html#account");
+const sectionFromHash = () => {
+  const k = location.hash.slice(1);
+  if (!SECTIONS[k]) return "appearance";
+  if (ME && !ME.isOwner && HEAD_ONLY.includes(k)) return "appearance";   // Email and Security are for Head Admins only
+  return k;
+};
+
+(async function () {
+  ME = await adminShell(sectionFromHash(), SECTIONS[sectionFromHash()][0]);
+  if (!ME) return;
+  E = ME.election;
+  try { S = await api("/api/admin/settings/"); } catch (e) { toast(e.message, "error"); return; }
+  $("#content").innerHTML = `<div class="page-head"><div class="grow"><h1 id="secTitle"></h1><p class="muted" id="secSub"></p></div></div><nav class="set-tabs" id="setTabs" role="tablist" aria-label="Settings">${SETTINGS_TABS.map(([k, href, ic, short, long]) =>
+    `<a href="#${k}" data-k="${k}" role="tab" title="${long}">${icon(ic)}<span>${short}</span>${k === "admins" && ME.pendingAdmins ? `<i class="dot-badge">${ME.pendingAdmins}</i>` : ""}</a>`).join("")}</nav><div id="pane" class="settings-single"></div>`;
+  $$("#setTabs a").forEach((a) => a.addEventListener("click", (ev) => { ev.preventDefault(); if (a.dataset.k !== sectionFromHash()) { history.pushState(null, "", "#" + a.dataset.k); showSection(a.dataset.k); } }));
+  addEventListener("hashchange", () => showSection(sectionFromHash()));
+  tabGlide();
+  showSection(sectionFromHash());
+})();
+
+// Tabs: a soft highlight glides to the tab under the mouse, and the underline slides to the chosen tab.
+function tabGlide() {
+  const bar = $("#setTabs");
+  bar.insertAdjacentHTML("beforeend", '<span class="tab-hover" aria-hidden="true"></span><span class="tab-ink" aria-hidden="true"></span>');
+  const hover = $(".tab-hover", bar);
+  bar.addEventListener("pointerover", (e) => { const a = e.target.closest("a"); if (a) { placeOn(hover, a); hover.classList.add("on"); } });
+  bar.addEventListener("pointerleave", () => hover.classList.remove("on"));
+  addEventListener("resize", () => placeOn($(".tab-ink", bar), $("a.active", bar)));
+}
+function placeOn(el, a) { if (!el || !a) return; el.style.width = a.offsetWidth + "px"; el.style.transform = `translateX(${a.offsetLeft}px)`; }
+
+let shownK = null;
+function showSection(k) {
+  if (location.hash.slice(1) !== k) history.replaceState(null, "", "#" + k);
+  setNavActive(k);
+  const tabs = $("#setTabs"); if (tabs) tabs.hidden = !SETTINGS_TABS.some(([t]) => t === k);
+  const ink = $("#setTabs .tab-ink");
+  if (ink) { ink.classList.toggle("ready", shownK != null); placeOn(ink, $("#setTabs a.active")); }
+  $("#secTitle").textContent = SECTIONS[k][0];
+  $("#secSub").textContent = SECTIONS[k][1];
+  document.title = SECTIONS[k][0] + " · STI Voting Admin";
+  const pane = $("#pane");
+  document.dispatchEvent(new Event("settings:leave"));   // lets the old section drop its page-wide listeners
+  pane.innerHTML = `<div class="set-pane">${RENDER[k]()}</div>`;
+  // The new section slides in from the side of the tab you moved to.
+  const order = SETTINGS_TABS.map(([t]) => t), from = order.indexOf(shownK), to = order.indexOf(k);
+  pane.style.setProperty("--dx", from < 0 || to < 0 || from === to ? "0px" : to > from ? "28px" : "-28px");
+  // Election, Presentation and History are opened from the side menu: same slide-in as a new page.
+  if (shownK && (from < 0 || to < 0) && !reduceMotion) {
+    const c = $("#content");
+    c.classList.remove("content-in"); void c.offsetWidth; c.classList.add("content-in");
+    clearTimeout(showSection.t); showSection.t = setTimeout(() => c.classList.remove("content-in"), 900);
+  }
+  shownK = k;
+  fadeIn(pane);
+  if (!SETTINGS_TABS.some(([t]) => t === k)) scrollTo(0, 0);
+  return (WIRE[k] || (() => {}))();
+}
+
+// =====================================================================
+// Election: details, schedule, status
+// =====================================================================
+const RENDER = {};
+const WIRE = {};
+const STEPS = ["Draft", "Scheduled", "Open", "Closed"];
+
+RENDER.election = () => {
+  const st = E.status, i = STEPS.indexOf(st), locked = false, openNow = st === "Open";
+  const explain = {
+    Draft: "You're preparing the ballot. When positions, candidates and voters are ready, schedule voting.",
+    Scheduled: `Voting opens by itself on ${fmtDate(E.date)} at ${fmtTime(E.opens)} and closes at ${fmtTime(E.closes)}. You can also open it now.`,
+    Open: "Voting is open. Students can sign in and submit their ballots.",
+    Closed: "Voting is closed. You can reopen it, or reset in History & data to start the next election (the results are saved to the history first).",
+  }[st];
+  return `
+    <section class="card card-pad">
+      <div class="set-row"><div><h3>Voting status</h3><p>${explain}</p></div>${statusPill(st)}</div>
+      <div class="timeline" style="margin-top:18px">${STEPS.map((s, k) => `<span class="${k < i ? "done" : k === i ? "now" : ""}">${s === "Open" ? "Voting open" : s}</span>`).join("")}</div>
+      <div class="row wrap" style="margin-top:6px">
+        ${openNow ? `<button class="btn btn-danger" id="endNow">${icon("lock")} Close voting</button>` : `<button class="btn btn-accent" id="openNow">${icon("flag")} ${st === "Closed" ? "Reopen voting" : "Open voting"}</button>`}
+        ${st === "Draft" || st === "Closed" ? `<button class="btn btn-ghost" id="schedule">${icon("flag")} Schedule voting</button>` : ""}
+        ${st === "Scheduled" ? `<button class="btn btn-ghost" id="unschedule">${icon("edit")} Back to draft</button>` : ""}
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h3>Election details</h3>${locked ? '<span class="pill">Finished</span>' : ""}${ME.isOwner ? `<a class="btn btn-ghost btn-sm" href="/admin/organizations.html?add=1">${icon("plus")} Add election</a>` : ""}</div>
+      <form class="card-body form-grid" id="ef" novalidate>
+        <div class="field span-2"><label for="f-name">Election name</label><input class="input" id="f-name" name="name" maxlength="200" value="${esc(E.name)}" required ${locked ? "disabled" : ""}></div>
+        <div class="field"><label for="f-sy">School year</label><input class="input" id="f-sy" name="schoolYear" maxlength="50" value="${esc(E.schoolYear)}" required ${locked ? "disabled" : ""}></div>
+        <div class="field"><label for="f-campus">Campus</label><input class="input" id="f-campus" name="campus" maxlength="100" value="${esc(E.campus)}" required ${locked ? "disabled" : ""}></div>
+        <div class="field span-2"><label for="f-date">Election day</label><input class="input" type="date" id="f-date" name="date" value="${esc(E.date)}" required ${locked || openNow ? "disabled" : ""}></div>
+        <div class="field"><label for="f-open">Voting opens</label><input class="input" type="time" id="f-open" name="opens" value="${esc(E.opens)}" required ${locked || openNow ? "disabled" : ""}></div>
+        <div class="field"><label for="f-close">Voting closes</label><input class="input" type="time" id="f-close" name="closes" value="${esc(E.closes)}" required ${locked ? "disabled" : ""}><span class="hint">${openNow ? "You can still move the closing time later." : "Uses this laptop's clock."}</span></div>
+        ${locked ? "" : `<div class="span-2"><button class="btn btn-primary" id="saveE">Save details</button></div>`}
+      </form>
+    </section>`;
+};
+WIRE.election = () => {
+  $("#saveE")?.addEventListener("click", async (ev) => {
+    ev.preventDefault();
+    const f = { name: $("#f-name").value.trim(), schoolYear: $("#f-sy").value.trim(), campus: $("#f-campus").value.trim(), date: $("#f-date").value, opens: $("#f-open").value, closes: $("#f-close").value };
+    if (!f.name || !f.schoolYear || !f.campus) return toast("Fill in the name, school year and campus.", "error");
+    if (!f.date || !f.opens || !f.closes) return toast("Set the election day and voting hours.", "error");
+    if (f.closes <= f.opens) return toast("Voting must close after it opens.", "error");
+    const done = busy(ev.currentTarget, "Saving");
+    try { E = await api("/api/admin/election", { method: "PUT", body: f }); toast("Election details saved.", "ok"); showSection("election"); }
+    catch (err) { toast(err.message, "error"); done(); }
+  });
+  $("#schedule")?.addEventListener("click", async () => {
+    if (!(await confirmModal("Schedule voting?", `Voting will open by itself on <b>${esc(fmtDate(E.date))}</b> at <b>${esc(fmtTime(E.opens))}</b> and close at <b>${esc(fmtTime(E.closes))}</b>. The ballot is locked from now on; you can go back to draft before voting opens.`, "Schedule voting"))) return;
+    try { E = await api("/api/admin/election/schedule", { method: "POST" }); toast(E.status === "Open" ? "Voting is open now." : "Voting is scheduled.", "ok"); showSection("election"); }
+    catch (e) { toast(e.message, "error"); }
+  });
+  $("#unschedule")?.addEventListener("click", async () => {
+    try { E = await api("/api/admin/election/unschedule", { method: "POST" }); toast("Back to draft. You can edit the ballot again.", "ok"); showSection("election"); }
+    catch (e) { toast(e.message, "error"); }
+  });
+  $("#endNow")?.addEventListener("click", async () => {
+    if (!(await confirmModal("Close voting?", "Students won't be able to submit ballots until you reopen voting.", "Close voting", true))) return;
+    try { E = await api("/api/admin/election/close", { method: "POST" }); toast("Voting closed.", "ok"); showSection("election"); }
+    catch (e) { toast(e.message, "error"); }
+  });
+  $("#openNow")?.addEventListener("click", async () => {
+    const re = E.status === "Closed";
+    if (!(await confirmModal(re ? "Reopen voting?" : "Open voting?", "Students will be able to sign in and vote. The ballot is locked while voting is open.", re ? "Reopen voting" : "Open voting"))) return;
+    try { E = await api("/api/admin/election/open", { method: "POST" }); toast("Voting is open.", "ok"); showSection("election"); }
+    catch (e) { toast(e.message, "error"); }
+  });
+};
+
+// =====================================================================
+// Appearance: dark mode, system colors, front-page banner
+// =====================================================================
+// Appearance: tiles that open each group of settings in its own pop-up window. The windows are part of the
+// page (hidden until opened), so their fields and Save buttons work exactly as before.
+const win = (k, title, extra = "") => `<div class="modal-backdrop ap-win" id="win-${k}" hidden><div class="modal ap-modal" role="dialog" aria-modal="true" aria-labelledby="wt-${k}">
+  <div class="modal-head"><h2 id="wt-${k}">${title}</h2>${extra}<button class="icon-btn" type="button" data-close aria-label="Close">${icon("close")}</button></div><div class="modal-body">`;
+RENDER.appearance = () => `
+  <section class="card card-pad">
+    <div class="set-row">
+      <div><h3>Dark mode</h3><p>Changes the admin pages on this laptop. Voters have their own switch at the top right of their screen.</p></div>
+      <label class="switch"><input type="checkbox" id="dark" ${getTheme() === "dark" ? "checked" : ""}><span class="track"></span><span id="darkLbl">${getTheme() === "dark" ? "On" : "Off"}</span></label>
+    </div>
+  </section>
+  <section class="apps ap-tiles" aria-label="Appearance">
+    <div class="apps-label">Appearance</div>
+    <div class="app-row" style="margin-top:10px">
+      ${[
+        ["colors", "palette", "System colors", "Colors on every page", `<span class="ap-dots">${["primary", "accent", "highlight"].map((k) => `<i style="background:${esc(S.colors[k])}"></i>`).join("")}</span>`],
+        ["loader", "eye", "Loading screen", "Logo and loading line", S.loader.enabled ? '<span class="pill pill-green">On</span>' : '<span class="pill">Off</span>'],
+        ["front", "home", "Front page", "Banner and welcome line", ""],
+        ["view", "list", "Voting view", "How students go through the ballot", `<span class="small" id="bvMeta">${S.ballotView === "paged" ? "Previous / Next" : "Scroll"}</span>`],
+      ].map(([k, ic, t, sub, meta]) => `<button class="app ap-tile" type="button" data-win="${k}" aria-haspopup="dialog"><b>${t}</b><span class="app-sub">${sub}</span><span class="app-foot"><span class="app-ico">${icon(ic)}</span><span class="app-meta">${meta}</span></span></button>`).join("")}
+    </div>
+  </section>
+  ${win("colors", "System colors",`<button class="btn btn-ghost btn-sm" id="resetColors">Use STI colors</button>`)}
+    <div>
+      <p class="muted" style="margin-bottom:14px">Used on every page, for voters and admins.</p>
+      <div class="swatches">
+        ${[["primary", "Main", "Header, buttons, links"], ["accent", "Accent", "Header band, sign-in button"], ["highlight", "Highlight", "Leaders and winners"]].map(([k, l, d]) => `
+          <label class="swatch-field"><span><b>${l}</b><br><span class="small muted">${d}</span></span><input type="color" id="c-${k}" value="${esc(S.colors[k])}"></label>`).join("")}
+      </div>
+      <div class="preview-box" style="margin-top:18px" id="pv"><div class="pv-top">Preview · Student Elections</div>
+        <div class="pv-body"><button class="btn btn-primary btn-sm" type="button">Primary button</button><button class="btn btn-accent btn-sm" type="button">Accent button</button><span class="pill final-badge">Winner</span><a href="#" onclick="return false">A link</a></div></div>
+      <button class="btn btn-primary" id="saveColors" style="margin-top:16px">Save colors</button>
+    </div>
+  </div></div></div>
+  ${win("loader", "Loading screen", `<button class="btn btn-ghost btn-sm" id="ldReset">Use the default look</button>`)}
+    <div class="ld-grid">
+      <div class="stack ld-opts">
+        <div class="set-row" style="padding:0"><div><b>Show a loading screen</b><p class="small muted">The LoVote logo with its bottom line filling up, over soft shapes in your System colors. It shows when someone opens the site from the address bar or a search, and right after an admin or voter signs in or out.</p></div>
+          <label class="switch"><input type="checkbox" id="ld-on" ${S.loader.enabled ? "checked" : ""}><span class="track"></span><span id="ld-onLbl">${S.loader.enabled ? "On" : "Off"}</span></label></div>
+        <div class="field"><label>Background</label>${seg("ld-background", S.loader.background, [["match", "Follow dark mode"], ["light", "Light"], ["dark", "Dark"], ["brand", "Main color"]])}<span class="hint">Made from your System colors above. Light and dark each keep the logo and line easy to see.</span></div>
+        <div class="field"><label>Logo color</label><div class="ld-color-row">${seg("ld-logo", S.loader.logo, [["primary", "Main color"], ["ink", "Black"], ["white", "White"], ["highlight", "Highlight"], ["custom", "Custom"]])}<input type="color" id="ld-logoColor" value="${esc(S.loader.logoColor || "#0072BC")}" aria-label="Custom logo color" title="Pick a custom logo color"></div><span class="hint">Main color and Black turn white on a dark background.</span></div>
+        <div class="field"><label>Line color</label><div class="ld-color-row">${seg("ld-bar", S.loader.bar, [["sti", "Accent to highlight"], ["accent", "Accent"], ["highlight", "Highlight"], ["primary", "Main color"], ["custom", "Custom"]])}<input type="color" id="ld-barColor" value="${esc(S.loader.barColor || "#FCAF17")}" aria-label="Custom line color" title="Pick a custom line color"></div></div>
+        <div class="field"><label>Line animation</label>${seg("ld-motion", S.loader.motion, [["fill", "Fills up"], ["sweep", "Sweeps across"], ["pulse", "Pulses"]])}</div>
+        <div class="field"><label>Logo size</label>${seg("ld-size", S.loader.size, [["sm", "Small"], ["md", "Medium"], ["lg", "Large"]])}</div>
+        <div class="field"><label for="ld-msg">Message under the logo <span class="muted">(optional)</span></label><input class="input" id="ld-msg" maxlength="60" value="${esc(S.loader.message)}" placeholder="e.g. Getting your ballot ready"></div>
+        <div class="field"><label for="ld-min">Show for at least <b id="ld-minLbl">${(S.loader.minMs / 1000).toFixed(1)} s</b></label><input type="range" id="ld-min" min="0" max="3000" step="100" value="${S.loader.minMs}"><span class="hint">So a fast page doesn't just flash. The screen stays until the page is ready, up to 9 seconds.</span></div>
+      </div>
+      <div class="ld-side">
+        <div class="ld-preview" id="ldPreview" aria-label="Preview of the loading screen"></div>
+        <p class="small muted">Live preview. “Follow dark mode” uses this laptop's dark mode switch.</p>
+        <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn btn-primary" id="ldSave">Save loading screen</button><button class="btn btn-ghost" id="ldDemo">${icon("eye")} Full-screen preview</button></div>
+      </div>
+    </div>
+  </div></div></div>
+  ${win("front", "Front page")}
+    <div class="stack">
+      <div class="drop wide" id="bannerDrop"><img class="thumb" id="bannerThumb" src="${esc(S.banner || "/img/banner.jpg")}" alt=""><span><b>Banner picture</b><span class="small">Drag a picture here, or click to choose one. JPG, PNG, WEBP or an animated GIF, up to 8 MB. A wide picture works best (about 2 : 1).</span></span></div>
+      ${S.banner ? `<div><button class="btn btn-ghost btn-sm" id="bannerReset">Use the default banner</button></div>` : ""}
+      <div class="field"><label for="tagline">Line under the banner</label><input class="input" id="tagline" maxlength="140" value="${esc(S.tagline)}"></div>
+      <div><button class="btn btn-primary" id="saveTag">Save line</button> <a class="btn btn-ghost" href="${HOME}" target="_blank" rel="noopener">${icon("eye")} View the front page</a></div>
+    </div>
+  </div></div></div>
+  ${win("view", "Voting view")}
+    <div class="stack">
+      <p class="muted">How students go through the ballot on a computer screen.</p>
+      ${seg("bv", S.ballotView || "scroll", [["scroll", "Scroll — all positions on one page"], ["paged", "Previous / Next — one position at a time"]])}
+      <span class="hint">Phones and small screens always use Scroll.</span>
+      <div><button class="btn btn-primary" id="saveBv">Save voting view</button></div>
+    </div>
+  </div></div></div>`;
+WIRE.appearance = () => {
+  // Tiles open their window; ×, Esc or a click outside closes it.
+  let openK = null, opener = null;
+  const closeWin = () => {
+    if (!openK) return;
+    const w = $(`#win-${openK}`);
+    if (openK === "loader") clearInterval($("#ldPreview")._stlTimer);   // stop the preview while hidden
+    openK = null;
+    if (reduceMotion) w.hidden = true; else { w.classList.add("closing"); setTimeout(() => { w.hidden = true; w.classList.remove("closing"); }, 160); }
+    opener?.focus();
+  };
+  $$("[data-win]").forEach((b) => (b.onclick = () => {
+    closeWin();
+    openK = b.dataset.win; opener = b;
+    const w = $(`#win-${openK}`);
+    w.hidden = false;
+    ($("input:not([type=hidden]), button:not([data-close]), select", $(".modal-body", w)) || $("[data-close]", w)).focus();
+    if (openK === "loader") ldShow();
+  }));
+  $$(".ap-win").forEach((w) => w.addEventListener("click", (e) => { if (e.target === w || e.target.closest("[data-close]")) closeWin(); }));
+  const onKey = (e) => { if (e.key === "Escape" && openK) closeWin(); };
+  document.addEventListener("keydown", onKey);
+  document.addEventListener("settings:leave", () => document.removeEventListener("keydown", onKey), { once: true });
+  $("#dark").onchange = (ev) => { setTheme(ev.target.checked ? "dark" : "light"); $("#darkLbl").textContent = ev.target.checked ? "On" : "Off"; ldShow(); };
+  const pickedColors = () => ({ primary: $("#c-primary").value, accent: $("#c-accent").value, highlight: $("#c-highlight").value });
+  const live = () => { applyColors(pickedColors()); ldShow(); };
+  $$("input[type=color]").forEach((i) => (i.oninput = live));
+  $("#saveColors").onclick = async (ev) => {
+    const done = busy(ev.currentTarget, "Saving");
+    try {
+      S.colors = await api("/api/admin/settings/colors", { method: "PUT", body: { primary: $("#c-primary").value, accent: $("#c-accent").value, highlight: $("#c-highlight").value } });
+      try { localStorage.setItem("sti-colors", JSON.stringify(S.colors)); } catch {}
+      toast("Colors saved for every page.", "ok");
+    } catch (e) { toast(e.message, "error"); }
+    done();
+  };
+  $("#resetColors").onclick = async () => {
+    try { S.colors = await api("/api/admin/settings/colors", { method: "DELETE" }); applyColors(S.colors); try { localStorage.setItem("sti-colors", JSON.stringify(S.colors)); } catch {} toast("Back to the STI colors.", "ok"); showSection("appearance"); }
+    catch (e) { toast(e.message, "error"); }
+  };
+  dropZone($("#bannerDrop"), {
+    maxMb: 8, accept: "image/jpeg,image/png,image/webp,image/gif",
+    onFile: async (f) => {
+      $("#bannerThumb").src = previewFile(f);
+      const fd = new FormData(); fd.append("file", f);
+      try { const r = await api("/api/admin/settings/banner", { body: fd }); S.banner = r.banner; toast("Banner updated.", "ok"); showSection("appearance"); }
+      catch (e) { toast(e.message, "error"); $("#bannerThumb").src = S.banner || "/img/banner.jpg"; }
+    },
+  });
+  $("#bannerReset")?.addEventListener("click", async () => { try { await api("/api/admin/settings/banner", { method: "DELETE" }); S.banner = null; toast("Default banner restored.", "ok"); showSection("appearance"); } catch (e) { toast(e.message, "error"); } });
+  // Loading screen
+  const ldVal = () => ({
+    enabled: $("#ld-on").checked, message: $("#ld-msg").value.trim(), minMs: Number($("#ld-min").value),
+    logoColor: $("#ld-logoColor").value.toUpperCase(), barColor: $("#ld-barColor").value.toUpperCase(),
+    ...Object.fromEntries(["background", "logo", "bar", "motion", "size"].map((k) => [k, $(`#ld-${k} [aria-pressed="true"]`)?.dataset.v])),
+  });
+  // The preview uses the colors picked above, even before they're saved.
+  function ldShow() { if (!$("#win-loader").hidden) window.StiLoader?.preview($("#ldPreview"), ldVal(), 0.62, pickedColors()); }
+  $$(".ld-opts .seg").forEach((g) => $$("button", g).forEach((b) => (b.onclick = () => { $$("button", g).forEach((x) => x.setAttribute("aria-pressed", String(x === b))); ldShow(); })));
+  $("#ld-on").onchange = (ev) => { $("#ld-onLbl").textContent = ev.target.checked ? "On" : "Off"; $(".ld-opts").classList.toggle("off", !ev.target.checked); };
+  $(".ld-opts").classList.toggle("off", !S.loader.enabled);
+  $("#ld-msg").oninput = ldShow;
+  // Picking a custom color selects "Custom" in that row.
+  [["logo", "#ld-logoColor"], ["bar", "#ld-barColor"]].forEach(([k, sel]) => ($(sel).oninput = () => {
+    $$(`#ld-${k} button`).forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.v === "custom"))); ldShow();
+  }));
+  $("#ld-min").oninput = (ev) => ($("#ld-minLbl").textContent = (ev.target.value / 1000).toFixed(1) + " s");
+  $("#ldDemo").onclick = () => window.StiLoader?.demo(ldVal(), pickedColors());
+  $("#ldSave").onclick = async (ev) => {
+    const done = busy(ev.currentTarget, "Saving");
+    try { S.loader = await api("/api/admin/settings/loader", { method: "PUT", body: ldVal() }); window.StiLoader?.save(S.loader); toast("Loading screen saved for every page.", "ok"); }
+    catch (e) { toast(e.message, "error"); }
+    done();
+  };
+  $("#ldReset").onclick = async () => {
+    try { S.loader = await api("/api/admin/settings/loader", { method: "DELETE" }); window.StiLoader?.save(S.loader); toast("Back to the default loading screen.", "ok"); showSection("appearance"); }
+    catch (e) { toast(e.message, "error"); }
+  };
+  ldShow();
+  $$("#bv button").forEach((b) => (b.onclick = () => $$("#bv button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)))));
+  $("#saveBv").onclick = async (ev) => {
+    const done = busy(ev.currentTarget, "Saving");
+    try { const r = await api("/api/admin/settings/ballot-view", { method: "PUT", body: { view: $('#bv [aria-pressed="true"]').dataset.v } }); S.ballotView = r.ballotView; $("#bvMeta").textContent = r.ballotView === "paged" ? "Previous / Next" : "Scroll"; toast("Voting view saved. Students see it the next time they open the ballot.", "ok"); }
+    catch (e) { toast(e.message, "error"); }
+    done();
+  };
+  $("#saveTag").onclick = async () => { try { await api("/api/admin/settings/tagline", { method: "PUT", body: { tagline: $("#tagline").value.trim() } }); S.tagline = $("#tagline").value.trim(); toast("Saved.", "ok"); } catch (e) { toast(e.message, "error"); } };
+};
+
+// =====================================================================
+// Presentation: options and share link
+// =====================================================================
+const seg = (id, val, opts) => `<div class="seg" id="${id}" role="group">${opts.map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${String(v) === String(val)}">${l}</button>`).join("")}</div>`;
+RENDER.presentation = () => {
+  const P = S.presentation;
+  return `
+  <section class="card">
+    <div class="card-head"><h3>Presentation screen</h3><a class="btn btn-ghost btn-sm" href="/present.html" target="_blank" rel="noopener">${icon("screen")} Open presentation</a></div>
+    <div class="card-body stack">
+      <p class="muted">The slideshow of leaders for the projector or TV. Changes apply the next time a slide changes.</p>
+      <div class="opt-grid">
+        <div class="field"><label>Positions per slide</label>${seg("o-per", P.perSlide, [[1, "1"], [2, "2"], [4, "4"]])}</div>
+        <div class="field"><label for="o-sec">Seconds per slide</label><input class="input" type="number" id="o-sec" min="5" max="120" value="${P.seconds}"></div>
+        <div class="field"><label for="o-dept">Show</label><select class="select" id="o-dept"><option value="all">All positions</option><option value="College">College only</option><option value="Basic Education">Basic Education only</option></select></div>
+        <div class="field"><label>Look</label>${seg("o-theme", P.theme, [["light", "Light"], ["dark", "Dark"], ["brand", "School color"]])}</div>
+        <div class="field"><label>Slide change</label>${seg("o-tr", P.transition, [["up", "Scroll up"], ["fade", "Fade"], ["zoom", "Zoom"], ["none", "None"]])}</div>
+        <div class="field"><label for="o-title">Title on screen</label><input class="input" id="o-title" maxlength="80" value="${esc(P.title)}" placeholder="Uses the election name"></div>
+      </div>
+      <div class="swatches">
+        <label class="swatch-field"><span><b>Leader color</b><br><span class="small muted">Rings, bars and badges</span></span><input type="color" id="o-accent" value="${esc(P.accent)}"></label>
+        <label class="swatch-field"><span><b>School color background</b><br><span class="small muted">Used with the School color look</span></span><input type="color" id="o-bg" value="${esc(P.background)}"></label>
+      </div>
+      <div class="row wrap" style="gap:22px">
+        ${[["o-photos", P.showPhotos, "Candidate photos"], ["o-party", P.showParty, "Party-lists"], ["o-turn", P.showTurnout, "Turnout in the header"]].map(([id, on, l]) => `<label class="switch"><input type="checkbox" id="${id}" ${on ? "checked" : ""}><span class="track"></span><span>${l}</span></label>`).join("")}
+      </div>
+      <div><button class="btn btn-primary" id="savePres">Save presentation settings</button></div>
+    </div>
+  </section>
+  <section class="card">
+    <div class="card-head"><h3>Presentation link</h3>${S.presentationLinkActive ? '<span class="pill pill-green"><span class="dot"></span>Link is on</span>' : '<span class="pill">No link</span>'}</div>
+    <div class="card-body stack">
+      <p class="muted">Make a link so another computer on the network (for example the one connected to the projector) can show the presentation without signing in. Anyone with the link sees the live counts. Making a new link turns the old one off.</p>
+      <div id="links"></div>
+      <div class="row wrap"><button class="btn btn-primary" id="mkLink">${icon("key")} ${S.presentationLinkActive ? "Make a new link" : "Make a link"}</button>${S.presentationLinkActive ? `<button class="btn btn-ghost" id="rmLink">Turn link off</button>` : ""}</div>
+    </div>
+  </section>`;
+};
+WIRE.presentation = () => {
+  $("#o-dept").value = S.presentation.dept;
+  $$(".seg").forEach((g) => $$("button", g).forEach((b) => (b.onclick = () => $$("button", g).forEach((x) => x.setAttribute("aria-pressed", String(x === b))))));
+  const segVal = (id) => $(`#${id} [aria-pressed="true"]`)?.dataset.v;
+  $("#savePres").onclick = async (ev) => {
+    const sec = Number($("#o-sec").value);
+    if (!(sec >= 5 && sec <= 120)) return toast("Seconds per slide must be between 5 and 120.", "error");
+    const done = busy(ev.currentTarget, "Saving");
+    try {
+      S.presentation = await api("/api/admin/settings/presentation", { method: "PUT", body: {
+        perSlide: Number(segVal("o-per")), seconds: sec, dept: $("#o-dept").value, theme: segVal("o-theme"), transition: segVal("o-tr"),
+        accent: $("#o-accent").value, background: $("#o-bg").value, title: $("#o-title").value.trim(),
+        showPhotos: $("#o-photos").checked, showParty: $("#o-party").checked, showTurnout: $("#o-turn").checked } });
+      toast("Presentation settings saved.", "ok");
+    } catch (e) { toast(e.message, "error"); }
+    done();
+  };
+  $("#mkLink").onclick = async () => {
+    if (S.presentationLinkActive && !(await confirmModal("Make a new link?", "The current presentation link will stop working.", "Make a new link"))) return;
+    try {
+      const r = await api("/api/admin/settings/presentation/link", { method: "POST" });
+      S.presentationLinkActive = true;
+      showSection("presentation");
+      $("#links").innerHTML = `<p class="small"><b>Copy this link now</b> — it's shown only once. Use the first address on the projector computer.</p>` +
+        r.urls.map((u) => `<div class="link-box"><span class="grow">${esc(u)}</span><button class="btn btn-ghost btn-sm" data-copy="${esc(u)}">${icon("copy")} Copy</button></div>`).join("");
+      $$("[data-copy]").forEach((b) => (b.onclick = () => navigator.clipboard?.writeText(b.dataset.copy).then(() => toast("Link copied.", "ok"), () => toast("Select the link and copy it.", "error"))));
+    } catch (e) { toast(e.message, "error"); }
+  };
+  $("#rmLink")?.addEventListener("click", async () => {
+    try { await api("/api/admin/settings/presentation/link", { method: "DELETE" }); S.presentationLinkActive = false; toast("The presentation link is off.", "ok"); showSection("presentation"); }
+    catch (e) { toast(e.message, "error"); }
+  });
+};
+
+// =====================================================================
+// Administrators (Owners approve, invite, turn off)
+// =====================================================================
+RENDER.admins = () => `<div id="invSlot"></div><section class="card" id="adminCard"><div class="card-head"><h3>Administrators</h3></div><div class="card-body">${skeleton()}</div></section>`;
+WIRE.admins = async () => {
+  let A;
+  try { A = await api("/api/admin/admins"); } catch (e) { toast(e.message, "error"); return; }
+  const expired = (a) => a.status === "Invited" && !a.inviteExpiresAt;
+  const tag = (a) => a.status === "Pending" ? (a.emailVerified ? '<span class="pill pill-amber">Waiting for approval</span>' : '<span class="pill">E-mail not confirmed</span>')
+    : a.status === "Invited" ? (expired(a) ? '<span class="pill pill-red">Invitation expired</span>' : `<span class="pill pill-blue">Invited · link expires ${esc(fmtDate(a.inviteExpiresAt))}</span>`)
+    : a.status === "Disabled" ? '<span class="pill pill-red">Turned off</span>' : '<span class="pill pill-green">Active</span>';
+  const acts = (a) => {
+    if (!A.canManage || a.username === A.me) return a.username === A.me ? '<span class="small muted">You</span>' : "";
+    const b = [];
+    if (a.status === "Pending" && a.emailVerified) b.push(`<button class="btn btn-primary btn-sm" data-act="approve" data-u="${esc(a.username)}">Approve</button>`);
+    if (a.status === "Invited") b.push(`<button class="btn ${expired(a) ? "btn-primary" : "btn-ghost"} btn-sm" data-act="resend" data-u="${esc(a.username)}">${icon("send")} ${expired(a) ? "Send a new invitation" : "Send again"}</button>`);
+    if (a.status === "Pending" || a.status === "Invited") b.push(`<button class="btn btn-ghost btn-sm" data-act="delete" data-u="${esc(a.username)}">${a.status === "Invited" ? "Cancel invitation" : "Decline"}</button>`);
+    if (a.status === "Active") b.push(`<button class="btn btn-ghost btn-sm" data-act="role" data-role="${a.role === "Owner" ? "Admin" : "Owner"}" data-u="${esc(a.username)}">${a.role === "Owner" ? "Make Admin" : "Make Head Admin"}</button>`, `<button class="btn btn-ghost btn-sm" data-act="disable" data-u="${esc(a.username)}">Turn off</button>`);
+    if (a.status === "Disabled") b.push(`<button class="btn btn-ghost btn-sm" data-act="enable" data-u="${esc(a.username)}">Turn on</button>`);
+    if (a.status === "Active" || a.status === "Disabled") b.push(`<button class="btn btn-danger btn-sm" data-act="delete" data-u="${esc(a.username)}">Remove access</button>`);
+    return b.join("");
+  };
+  const open = A.admins.filter((a) => a.status === "Invited").length;
+  $("#adminCard").innerHTML = `
+    <div class="card-head"><h3>Administrators</h3><span class="small muted">${A.admins.filter((a) => a.status === "Active").length} active${open ? ` · ${open} invitation${open > 1 ? "s" : ""} open` : ""}</span></div>
+    ${A.admins.map((a) => `<div class="admin-row"><div class="who"><b>${esc(a.name)} ${a.role === "Owner" ? '<span class="pill final-badge" style="margin-left:6px">Head Admin</span>' : ""}</b>
+      <span class="small muted">${esc(a.email || "No e-mail yet")} · ${a.status === "Invited" ? "hasn't created the account yet" : a.lastLoginAt ? "last signed in " + esc(fmtDateTime(a.lastLoginAt)) : "never signed in"}</span><div style="margin-top:4px">${tag(a)}</div></div>
+      <div class="acts">${acts(a)}</div></div>`).join("")}`;
+  $("#invSlot").innerHTML = !A.canManage ? `<div class="alert alert-info" style="margin-bottom:16px">${icon("info")}<span>Only a Head Admin can invite or change admins.</span></div>` : `
+    <section class="card invite-panel">
+      <div class="card-head"><h3>Invite an admin</h3></div>
+      <div class="card-body">
+        <ol class="inv-steps">
+          <li><b>You enter their e-mail</b><span>and choose their role.</span></li>
+          <li><b>They get an invitation e-mail</b><span>with a link that works once and lasts 7 days.</span></li>
+          <li><b>They create their account</b><span>on the server laptop. Only that e-mail can use the link.</span></li>
+        </ol>
+        <form class="form-grid" id="inv" novalidate>
+          <div class="field"><label for="i-email">E-mail</label><input class="input" id="i-email" type="email" maxlength="254" placeholder="name@school.edu" autocomplete="off" required></div>
+          <div class="field"><label for="i-name">Name <span class="muted">(optional)</span></label><input class="input" id="i-name" maxlength="100" placeholder="Filled in on their form"></div>
+          <div class="field span-2"><label>Role</label>${seg("i-role", "Admin", [["Admin", "Admin — runs the election"], ["Owner", "Head Admin — also manages admins"]])}</div>
+          <div class="span-2"><button class="btn btn-primary" id="invGo">${icon("send")} Send invitation</button></div>
+        </form>
+        <div id="invResult"></div>
+      </div>
+    </section>`;
+  $$("#i-role button").forEach((b) => (b.onclick = () => $$("#i-role button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)))));
+  const result = (r, email) => {
+    $("#invResult").innerHTML = r.approved ? `<div class="alert alert-info inv-res">${icon("check")}<span><b>${esc(email)}</b> had already asked for access, so their account is approved now.</span></div>`
+      : r.emailed ? `<div class="alert alert-info inv-res">${icon("check")}<span>Invitation sent to <b>${esc(email)}</b>. The link expires ${esc(fmtDateTime(r.expiresAt))}.</span></div>`
+      : `<div class="alert alert-warn inv-res">${icon("alert")}<span><b>The invitation e-mail couldn't be sent</b> because e-mail isn't set up (Settings → Email). Copy this link and open it on the server laptop with ${esc(email)}. It works once and expires ${esc(fmtDateTime(r.expiresAt))}.
+        <span class="inv-link"><input class="input" readonly value="${esc(r.link)}" aria-label="Invitation link"><button type="button" class="btn btn-ghost btn-sm" id="cpy">${icon("copy")} Copy</button></span></span></div>`;
+    $("#cpy")?.addEventListener("click", async () => { try { await navigator.clipboard.writeText(r.link); toast("Link copied.", "ok"); } catch { $(".inv-link input").select(); } });
+  };
+  $$("[data-act]").forEach((b) => (b.onclick = async () => {
+    const u = b.dataset.u, act = b.dataset.act;
+    const who = A.admins.find((a) => a.username === u), name = who?.name || u;
+    if (act === "disable" && !(await confirmModal(`Turn off ${esc(name)}?`, "They're signed out right away and can't sign in until a Head Admin turns the account back on.", "Turn off", true))) return;
+    if (act === "delete" && who?.status === "Invited" && !(await confirmModal(`Cancel the invitation for ${esc(who.email)}?`, "The link in their e-mail stops working. You can invite them again later.", "Cancel invitation", true))) return;
+    if (act === "delete" && who?.status !== "Invited" && !(await confirmModal(`Remove ${esc(name)}'s access?`, "Their admin account is deleted and they're signed out right away. To give access again, send them a new invitation.", "Remove access", true))) return;
+    try {
+      if (act === "resend") { const r = await api(`/api/admin/admins/${encodeURIComponent(u)}/resend-invite`, { method: "POST" }); await showSection("admins"); result(r, who.email); return; }
+      if (act === "delete") await api(`/api/admin/admins/${encodeURIComponent(u)}`, { method: "DELETE" });
+      else if (act === "role") await api(`/api/admin/admins/${encodeURIComponent(u)}/role`, { body: { role: b.dataset.role } });
+      else await api(`/api/admin/admins/${encodeURIComponent(u)}/${act}`, { method: "POST" });
+      toast({ approve: "Approved.", delete: who?.status === "Invited" ? "Invitation cancelled." : "Removed.", disable: "Turned off.", enable: "Turned on.", role: "Role changed." }[act], "ok");
+      showSection("admins");
+    } catch (e) { toast(e.message, "error"); }
+  }));
+  $("#invGo")?.addEventListener("click", async (ev) => {
+    ev.preventDefault();
+    const email = $("#i-email").value.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(email)) { $("#i-email").classList.add("bad"); $("#i-email").focus(); return toast("Enter a valid e-mail address.", "error"); }
+    const done = busy(ev.currentTarget, "Sending");
+    try {
+      const r = await api("/api/admin/admins/invite", { body: { email, name: $("#i-name").value.trim(), role: $("#i-role [aria-pressed=true]").dataset.v } });
+      await showSection("admins"); result(r, email);
+    } catch (e) { toast(e.message, "error"); done(); }
+  });
+  $("#i-email")?.addEventListener("input", (e) => e.target.classList.remove("bad"));
+};
+
+// =====================================================================
+// About
+// =====================================================================
+RENDER.about = () => `<div id="aboutPane">${skeleton()}</div>`;
+WIRE.about = async () => {
+  let A;
+  try { A = await api("/api/admin/about"); } catch (e) { toast(e.message, "error"); return; }
+  const up = (() => { const m = Math.max(0, Math.round((Date.now() - new Date(A.startedAt)) / 60000)); return m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 1440)} d ${Math.floor((m % 1440) / 60)} h`; })();
+  const row = (k, v) => v == null || v === "" ? "" : `<dt>${k}</dt><dd>${esc(String(v))}</dd>`;
+  $("#aboutPane").innerHTML = `
+    <section class="card about-hero">
+      <div class="about-mark" role="img" aria-label="LoVote logo"><span class="about-mark-img"></span><span class="about-line"><i></i></span></div>
+      <div>
+        <h2>LoVote</h2>
+        <p class="muted">The STI student council election system. Students vote on the school network, one ballot each, and results update live for the Electoral Commission.</p>
+        <div class="row" style="gap:8px;margin-top:12px;flex-wrap:wrap"><span class="pill pill-blue">Version ${esc(A.version)}</span><span class="pill">${esc(A.released)}</span><a class="btn btn-ghost btn-sm" href="/admin/help.html">${icon("help")} Open Help</a></div>
+      </div>
+    </section>
+    <div class="about-grid">
+      <section class="card">
+        <div class="card-head"><h3>This server</h3><span class="small muted">Running for ${esc(up)}</span></div>
+        <dl class="pkv">
+          ${row("Computer", A.machine)}${row("System", A.os)}${row("App runtime", A.runtime)}
+          ${row("Database server", A.server)}${row("Database", A.database)}
+          ${row("Started", fmtDateTime(A.startedAt))}
+        </dl>
+      </section>
+      <section class="card">
+        <div class="card-head"><h3>In the database now</h3></div>
+        <dl class="pkv">
+          ${row("Voters", A.counts.voters.toLocaleString())}${row("Positions", A.counts.positions)}${row("Candidates", A.counts.candidates)}
+          ${row("Active admins", A.counts.admins)}${row("Past elections in history", A.counts.pastElections)}
+        </dl>
+      </section>
+      <section class="card">
+        <div class="card-head"><h3>How votes are kept private</h3></div>
+        <div class="card-body stack small">
+          <p>Each ballot is added to the totals and never stored on its own, so no vote can be traced back to a student. Admins see <b>whether</b> a student voted, never <b>who</b> they voted for.</p>
+          <p>Passwords, voting codes and invitation links are stored only as hashes. Admin pages open only on this server laptop.</p>
+        </div>
+      </section>
+      <section class="card">
+        <div class="card-head"><h3>Credits</h3></div>
+        <div class="card-body stack small">
+          <p>Made for the <b>STI College Student Electoral Commission</b>.</p>
+          <p class="muted">Built with ASP.NET Core and SQL Server. Animation by <a href="https://gsap.com" target="_blank" rel="noopener">GSAP</a> (GreenSock) and smooth scrolling by <a href="https://lenis.darkroom.engineering" target="_blank" rel="noopener">Lenis</a> (MIT license).</p>
+        </div>
+      </section>
+    </div>`;
+  fadeIn($("#aboutPane"));
+};
+
+// =====================================================================
+// Email settings (SMTP)
+// =====================================================================
+RENDER.email = () => `<section class="card" id="emailCard"><div class="card-head"><h3>Sending account</h3></div><div class="card-body">${skeleton()}</div></section>`;
+WIRE.email = async () => {
+  let M;
+  try { M = await api("/api/admin/settings/email"); } catch (e) { return toast(e.message, "error"); }
+  const owner = ME.isOwner, dis = owner ? "" : "disabled";
+  $("#emailCard").outerHTML = `
+    <section class="card">
+      <div class="card-head"><h3>Status</h3>${M.host ? '<span class="pill pill-green"><span class="dot"></span>E-mail is set up</span>' : '<span class="pill pill-amber"><span class="dot"></span>Not set up — codes show in the server window</span>'}</div>
+      <div class="card-body small muted">${M.source === "appsettings" ? "Using the settings in appsettings.json. Saving here replaces them." : M.source === "settings" ? "Using the settings saved here." : "Admin sign-up codes and password resets can't be e-mailed until a sending account is set up."}
+        ${M.lastError ? `<div class="alert alert-error" style="margin-top:12px">${icon("alert")}<span><b>Last error:</b> ${esc(M.lastError)}</span></div>` : ""}</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h3>Sending account (SMTP)</h3>${owner ? "" : '<span class="small muted">Only a Head Admin can change this.</span>'}</div>
+      <form class="card-body form-grid" id="smf" novalidate>
+        <div class="field"><label for="m-preset">Provider</label><select class="select" id="m-preset" ${dis}><option value="">Choose…</option><option value="gmail">Gmail</option><option value="outlook">Outlook / Microsoft 365</option><option value="custom">Other</option></select></div>
+        <div class="field"><label for="m-host">SMTP server</label><input class="input" id="m-host" maxlength="120" value="${esc(M.host)}" placeholder="smtp.gmail.com" ${dis}></div>
+        <div class="field"><label for="m-port">Port</label><input class="input" id="m-port" type="number" min="1" max="65535" value="${M.port || 587}" ${dis}></div>
+        <div class="field"><label>Security</label><label class="switch"><input type="checkbox" id="m-ssl" ${M.ssl !== false ? "checked" : ""} ${dis}><span class="track"></span><span>Encrypted (TLS)</span></label></div>
+        <div class="field"><label for="m-user">E-mail address (sign-in)</label><input class="input" id="m-user" type="email" maxlength="254" value="${esc(M.user)}" placeholder="stielection@gmail.com" ${dis}></div>
+        <div class="field"><label for="m-pass">${M.hasPassword ? "App password (saved — leave blank to keep)" : "App password"}</label><input class="input" id="m-pass" type="password" autocomplete="new-password" maxlength="200" placeholder="${M.hasPassword ? "••••••••••••••••" : "16-letter App Password"}" ${dis}><span class="hint">For Gmail: Google Account → Security → 2-Step Verification → App passwords. Not your normal password. Stored encrypted.</span></div>
+        <div class="field"><label for="m-from">Send as (optional)</label><input class="input" id="m-from" type="email" maxlength="254" value="${esc(M.from === M.user ? "" : M.from)}" placeholder="Same as the address above" ${dis}></div>
+        <div class="field"><label for="m-name">Sender name</label><input class="input" id="m-name" maxlength="80" value="${esc(M.fromName || "STI Student Elections")}" ${dis}></div>
+        ${owner ? `<div class="span-2 row wrap"><button class="btn btn-primary" id="m-save">Save e-mail settings</button>${M.source === "settings" ? `<button class="btn btn-ghost" id="m-clear" type="button">Remove these settings</button>` : ""}</div>` : ""}
+      </form>
+    </section>
+    <section class="card">
+      <div class="card-head"><h3>Send a test e-mail</h3></div>
+      <div class="card-body row wrap" style="align-items:flex-end">
+        <div class="field grow" style="min-width:240px"><label for="m-to">Send to</label><input class="input" id="m-to" type="email" value="${esc(ME.email || "")}" placeholder="you@school.edu"></div>
+        <button class="btn btn-ghost" id="m-test">${icon("mail")} Send test</button>
+      </div>
+    </section>`;
+  const presets = { gmail: ["smtp.gmail.com", 587, true], outlook: ["smtp.office365.com", 587, true] };
+  $("#m-preset").onchange = (e) => { const p = presets[e.target.value]; if (p) { $("#m-host").value = p[0]; $("#m-port").value = p[1]; $("#m-ssl").checked = p[2]; } };
+  $("#m-save")?.addEventListener("click", async (ev) => {
+    ev.preventDefault();
+    const host = $("#m-host").value.trim(), user = $("#m-user").value.trim();
+    if (!host) return toast("Enter the SMTP server, or choose a provider.", "error");
+    if (!/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(user)) return toast("Enter the e-mail address of the sending account.", "error");
+    if (!M.hasPassword && !$("#m-pass").value) return toast("Enter the App Password.", "error");
+    const done = busy(ev.currentTarget, "Saving");
+    try {
+      await api("/api/admin/settings/email", { method: "PUT", body: { host, port: Number($("#m-port").value), ssl: $("#m-ssl").checked, user, password: $("#m-pass").value.replace(/\s/g, ""), from: $("#m-from").value.trim(), fromName: $("#m-name").value.trim() } });
+      toast("E-mail settings saved. Send a test to check them.", "ok"); showSection("email");
+    } catch (e) { toast(e.message, "error"); done(); }
+  });
+  $("#m-clear")?.addEventListener("click", async () => {
+    if (!(await confirmModal("Remove the e-mail settings?", "Codes will show in the server window again until you set up e-mail.", "Remove", true))) return;
+    try { await api("/api/admin/settings/email", { method: "PUT", body: { host: "" } }); toast("Removed.", "ok"); showSection("email"); } catch (e) { toast(e.message, "error"); }
+  });
+  $("#m-test").onclick = async (ev) => {
+    const to = $("#m-to").value.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(to)) return toast("Enter the address to send the test to.", "error");
+    const done = busy(ev.currentTarget, "Sending");
+    try { await api("/api/admin/settings/email/test", { body: { to } }); toast(`Test e-mail sent to ${to}. Check the inbox (and spam).`, "ok"); }
+    catch (e) { toast(e.message, "error"); }
+    done();
+  };
+};
+
+// =====================================================================
+// Security settings
+// =====================================================================
+RENDER.security = () => `<div id="secWrap">${skeleton()}</div>`;
+WIRE.security = async () => {
+  let X;
+  try { X = await api("/api/admin/settings/security"); } catch (e) { return toast(e.message, "error"); }
+  const owner = ME.isOwner, dis = owner ? "" : "disabled", o = X.options;
+  const num = (id, label, val, min, max, hint) => `<div class="field"><label for="${id}">${label}</label><input class="input" id="${id}" type="number" min="${min}" max="${max}" value="${val}" ${dis}><span class="hint">${hint}</span></div>`;
+  const prov = (k, name, P) => `
+    <section class="card">
+      <div class="card-head"><h3>${k === "google" ? googleLogo() : microsoftLogo()} Sign in with ${name}</h3>${P.clientId && P.hasSecret ? '<span class="pill pill-green"><span class="dot"></span>On</span>' : '<span class="pill">Off</span>'}</div>
+      <form class="card-body form-grid" data-prov="${k}" novalidate>
+        <p class="span-2 small muted">${k === "google"
+          ? "Create an OAuth client (type: Web application) in Google Cloud Console → APIs &amp; Services → Credentials."
+          : "Register an app in Microsoft Entra admin center → App registrations (platform: Web), then add a client secret."}
+          Use this redirect address exactly:</p>
+        <div class="span-2 link-box"><span class="grow">${esc(P.redirectUri)}</span><button class="btn btn-ghost btn-sm" type="button" data-copy="${esc(P.redirectUri)}">${icon("copy")} Copy</button></div>
+        <div class="field"><label>Client ID</label><input class="input" name="clientId" maxlength="200" value="${esc(P.clientId)}" ${dis}></div>
+        <div class="field"><label>${P.hasSecret ? "Client secret (saved — leave blank to keep)" : "Client secret"}</label><input class="input" name="clientSecret" type="password" maxlength="300" autocomplete="off" ${dis}></div>
+        ${k === "microsoft" ? `<div class="field"><label>Accounts</label><select class="select" name="tenant" ${dis}>${[["common", "Any Microsoft account"], ["organizations", "Work or school accounts only"], ["consumers", "Personal accounts only"]].map(([v, l]) => `<option value="${v}" ${P.tenant === v ? "selected" : ""}>${l}</option>`).join("")}${!["common", "organizations", "consumers"].includes(P.tenant) ? `<option selected value="${esc(P.tenant)}">${esc(P.tenant)}</option>` : ""}</select></div>` : ""}
+        ${owner ? `<div class="span-2 row wrap"><button class="btn btn-primary" data-save>Save</button>${P.clientId ? `<button class="btn btn-ghost" type="button" data-remove>Turn off</button>` : ""}</div>` : ""}
+      </form>
+    </section>`;
+  $("#secWrap").outerHTML = `
+    <section class="card">
+      <div class="card-head"><h3>Sign-in rules</h3>${owner ? "" : '<span class="small muted">Only a Head Admin can change these.</span>'}</div>
+      <form class="card-body form-grid" id="sf" novalidate>
+        ${num("s-att", "Wrong tries before locking", o.lockoutAttempts, 3, 10, "For admins and voters. 3 to 10.")}
+        ${num("s-min", "Lock time (minutes)", o.lockoutMinutes, 1, 60, "1 to 60 minutes.")}
+        ${num("s-aidle", "Sign admins out after (minutes idle)", o.adminIdleMinutes, 5, 120, "5 to 120 minutes.")}
+        ${num("s-vidle", "Sign voters out after (minutes idle)", o.voterIdleMinutes, 2, 30, "On shared voting computers. 2 to 30.")}
+        ${owner ? `<div class="span-2"><button class="btn btn-primary" id="s-save">Save sign-in rules</button></div>` : ""}
+      </form>
+    </section>
+    <section class="card card-pad">
+      <div class="set-row"><div><h3>Admin page location</h3><p>${X.adminOnlyOnThisLaptop ? "The admin pages only open on this server laptop. Other computers can only vote or show the presentation link." : "Admin pages can be opened from other computers on the network. Set Voting:AdminOnlyOnThisLaptop to true in appsettings.json to limit them to this laptop."}</p></div>${X.adminOnlyOnThisLaptop ? '<span class="pill pill-green">This laptop only</span>' : '<span class="pill pill-amber">Whole network</span>'}</div>
+    </section>
+    <section class="card card-pad">
+      <div class="set-row"><div><h3>Sign out every admin</h3><p>Ends every admin session, including yours. Use it if a password may have been seen or a laptop was left signed in.</p></div>
+      <button class="btn btn-danger" id="s-out" ${dis}>${icon("logout")} Sign out everyone</button></div>
+    </section>
+    ${prov("google", "Google", X.google)}
+    ${prov("microsoft", "Microsoft", X.microsoft)}
+    <p class="small muted">Google and Microsoft sign-in only work for e-mails that already have admin access (Admin Management). They need internet on this laptop.</p>`;
+  $$("[data-copy]").forEach((b) => (b.onclick = () => navigator.clipboard?.writeText(b.dataset.copy).then(() => toast("Copied.", "ok"))));
+  $("#s-save")?.addEventListener("click", async (ev) => {
+    ev.preventDefault();
+    const v = (id, lo, hi) => { const n = Number($(id).value); return n >= lo && n <= hi ? n : null; };
+    const body = { lockoutAttempts: v("#s-att", 3, 10), lockoutMinutes: v("#s-min", 1, 60), adminIdleMinutes: v("#s-aidle", 5, 120), voterIdleMinutes: v("#s-vidle", 2, 30) };
+    if (Object.values(body).some((x) => x === null)) return toast("Check the numbers: each one has a minimum and maximum.", "error");
+    try { await api("/api/admin/settings/security", { method: "PUT", body }); toast("Sign-in rules saved.", "ok"); } catch (e) { toast(e.message, "error"); }
+  });
+  $("#s-out")?.addEventListener("click", async () => {
+    if (!(await confirmModal("Sign out every admin?", "Everyone, including you, has to sign in again.", "Sign out everyone", true))) return;
+    try { await api("/api/admin/settings/signout-all", { method: "POST" }); window.StiLoader?.leave(); location.href = "/admin/login.html"; } catch (e) { toast(e.message, "error"); }
+  });
+  $$("[data-prov]").forEach((f) => {
+    const k = f.dataset.prov;
+    $("[data-save]", f)?.addEventListener("click", async (ev) => {
+      ev.preventDefault();
+      const body = { clientId: f.clientId.value.trim(), clientSecret: f.clientSecret.value.trim(), tenant: f.tenant?.value };
+      if (!body.clientId) return toast("Enter the client ID.", "error");
+      if (!X[k].hasSecret && !body.clientSecret) return toast("Enter the client secret.", "error");
+      try { await api(`/api/admin/settings/oauth/${k}`, { method: "PUT", body }); toast("Saved. The button now shows on the admin sign-in page.", "ok"); showSection("security"); } catch (e) { toast(e.message, "error"); }
+    });
+    $("[data-remove]", f)?.addEventListener("click", async () => {
+      try { await api(`/api/admin/settings/oauth/${k}`, { method: "PUT", body: { remove: true } }); toast("Turned off.", "ok"); showSection("security"); } catch (e) { toast(e.message, "error"); }
+    });
+  });
+};
+
+// =====================================================================
+// History & data: past elections, downloads, reset
+// =====================================================================
+RENDER.data = () => `
+  <section class="card" id="histCard"><div class="card-head"><h3>Election history</h3></div><div class="card-body">${skeleton()}</div></section>
+  <section class="card card-pad">
+    <h3>Downloads for this election</h3>
+    <p class="muted" style="margin:3px 0 14px">Files with voting codes are private; don't share them.</p>
+    <div class="row wrap">
+      <a class="btn btn-ghost" href="/api/admin/results.csv" download>${icon("download")} Results (CSV)</a>
+      <a class="btn btn-ghost" href="/api/admin/voters/export.csv" download>${icon("download")} Voter register</a>
+      <a class="btn btn-ghost" href="/api/admin/voters/export.csv?codes=true" download>${icon("key")} Voter register with codes</a>
+    </div>
+  </section>
+  <section class="card danger-zone" id="reset">
+    <div class="card-head"><h3>Reset for the next election</h3></div>
+    <div class="card-body">
+      <p>Clears this election so you can prepare a new one. If any ballots were cast, the final results are copied to the history above first.</p>
+      <ul class="list-tight">
+        <li>Kept: the election history, admin accounts, programs, positions and election details</li>
+        <li>Deleted: votes and tickets, candidates and their photos, party-lists and their logos</li>
+        <li>Deleted unless you keep them: the voter register</li>
+      </ul>
+      <div class="row wrap" style="margin-top:16px">
+        <button class="btn btn-danger-solid" id="resetBtn" ${E.status === "Open" || E.status === "Scheduled" ? "disabled" : ""}>${icon("trash")} Reset election data</button>
+        ${E.status === "Open" ? '<span class="small muted">End voting first (Settings → Election).</span>' : E.status === "Scheduled" ? '<span class="small muted">Move the election back to draft first.</span>' : ""}
+      </div>
+    </div>
+  </section>`;
+WIRE.data = async () => {
+  $("#resetBtn").onclick = startReset;
+  let H = [];
+  try { H = await api("/api/admin/history/"); } catch (e) { toast(e.message, "error"); }
+  $("#histCard").innerHTML = `<div class="card-head"><h3>Election history</h3><span class="small muted">Saved when you reset an election. Kept forever.</span></div>` +
+    (H.length ? H.map((h) => `<div class="hist-row"><div><b>${esc(h.name)}</b> <span class="small muted">· ${esc(h.schoolYear)}</span><br>
+      <span class="small muted">${esc(fmtDate(h.date))} · ${fmtNum(h.ballots)} of ${fmtNum(h.eligible)} voted (${fmtPct(h.ballots, h.eligible)})</span></div>
+      <div class="row"><button class="btn btn-ghost btn-sm" data-h="${h.id}">${icon("eye")} View</button><a class="btn btn-primary btn-sm" href="/api/admin/history/${h.id}/results.csv" download>${icon("download")} CSV</a></div></div>`).join("")
+      : `<div class="empty">No completed elections yet. When you reset an election, its final results are saved here.</div>`);
+  $$("[data-h]").forEach((b) => (b.onclick = () => viewHistory(b.dataset.h)));
+};
+
+async function viewHistory(id) {
+  let x;
+  try { x = await api(`/api/admin/history/${id}`); } catch (e) { return toast(e.message, "error"); }
+  const groups = [];
+  x.results.forEach((r) => { let g = groups.find((g) => g.position === r.position); if (!g) groups.push(g = { position: r.position, scope: r.scope, rows: [] }); g.rows.push(r); });
+  openModal({
+    title: `${x.head.name} · ${x.head.schoolYear}`, wide: true,
+    body: `<p class="muted" style="margin-bottom:14px">${esc(fmtDate(x.head.date))} · ${fmtNum(x.head.ballots)} of ${fmtNum(x.head.eligible)} students voted (${fmtPct(x.head.ballots, x.head.eligible)})</p>
+      ${x.parties.length ? `<h3 style="margin-bottom:8px">Party-lists</h3><table class="table"><thead><tr><th>Party-list</th><th>Candidates</th><th>Positions won</th><th>Votes</th></tr></thead><tbody>${x.parties.map((p) => `<tr><td>${partyTag({ name: p.name, color: p.color })}</td><td>${p.candidates}</td><td>${p.won}</td><td>${fmtNum(p.votes)}</td></tr>`).join("")}</tbody></table>` : ""}
+      <h3 style="margin:18px 0 8px">Results</h3>
+      <table class="table"><thead><tr><th>Position</th><th>Rank</th><th>Candidate</th><th>Party-list</th><th style="text-align:right">Votes</th></tr></thead><tbody>
+      ${groups.map((g) => { const tot = g.rows.reduce((a, r) => a + r.votes, 0); return g.rows.map((r, i) => `<tr>${i ? "<td></td>" : `<td><b>${esc(g.position)}</b><br><span class="small muted">${esc(g.scope)}</span></td>`}<td>${r.rank ?? "–"}</td><td>${r.candidate ? esc(personName(r.candidate)) + (r.winner ? ' <span class="pill final-badge">Winner</span>' : "") : '<span class="muted">Abstained</span>'}</td><td>${r.candidate ? esc(r.partylist || "Independent") : ""}</td><td style="text-align:right">${fmtNum(r.votes)} <span class="small muted">${fmtPct(r.votes, tot)}</span></td></tr>`).join(""); }).join("")}
+      </tbody></table>`,
+    foot: `<a class="btn btn-primary" href="/api/admin/history/${id}/results.csv" download>${icon("download")} Download CSV</a><button class="btn btn-ghost" data-close>Close</button>`,
+  });
+}
+
+// Two steps: a plain warning first, then type RESET and the admin password.
+async function startReset() {
+  const ok = await confirmModal("Delete this election's data?",
+    `This permanently deletes every vote, candidate, photo and party-list of the current election. <b>There is no undo.</b> The final results stay in the election history.`,
+    "I understand, continue", true);
+  if (!ok) return;
+  openModal({
+    title: "Reset election data",
+    body: `<div class="alert alert-error" style="margin-bottom:16px">${icon("alert")}<span><b>This can't be undone.</b> The data is removed from the database, not hidden.</span></div>
+      <form id="rf" class="stack" autocomplete="off">
+        <label class="row" style="align-items:flex-start;gap:10px;cursor:pointer">
+          <input type="checkbox" id="r-keep" style="width:18px;height:18px;margin-top:2px;accent-color:var(--blue)">
+          <span><b>Keep the voter register</b><br><span class="small muted">Students stay registered, are marked Not voted, and get new voting codes. Leave unticked to delete all voters too.</span></span>
+        </label>
+        <div class="field"><label for="r-word">Type <b class="mono">RESET</b> to confirm</label><input class="input mono" id="r-word" autocapitalize="characters" spellcheck="false"></div>
+        <div class="field"><label for="r-pw">Your admin password</label><input class="input" type="password" id="r-pw" autocomplete="current-password"></div>
+      </form>`,
+    foot: `<button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-danger-solid" id="r-go" disabled>Delete permanently</button>`,
+    onMount: (el, close) => {
+      const go = $("#r-go", el), word = $("#r-word", el), pw = $("#r-pw", el);
+      const check = () => (go.disabled = word.value.trim() !== "RESET" || !pw.value);
+      word.oninput = pw.oninput = check;
+      go.onclick = async () => {
+        const done = busy(go, "Deleting");
+        try {
+          const r = await api("/api/admin/reset", { body: { password: pw.value, confirm: word.value.trim(), keepVoters: $("#r-keep", el).checked } });
+          close();
+          toast(r.votersKept ? `Reset done. ${fmtNum(r.votersKept)} voters kept with new codes.` : "Reset done. The system is ready for a new election.", "ok");
+          E = (await api("/api/admin/me")).election;
+          showSection("data");
+        } catch (err) { toast(err.message, "error"); done(); check(); }
+      };
+    },
+  });
+}
+</script>
+</body>
+</html>

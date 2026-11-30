@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Help · STI Voting Admin</title>
+  <link rel="icon" href="/img/favicon-64.png">
+  <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
+  <script src="/js/loader.js?v=56"></script>
+  <link rel="stylesheet" href="/css/app.css?v=56">
+  <style>
+    .help-layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 28px; align-items: start; }
+    .help-toc { position: sticky; top: 84px; display: grid; gap: 2px; }
+    .help-toc a { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 9px; color: var(--muted); text-decoration: none; font-weight: 600; font-size: 14px; transition: background-color .2s, color .2s; }
+    .help-toc a svg { width: 17px; height: 17px; flex: none; }
+    .help-toc a:hover { background: var(--surface-2); color: var(--text); }
+    .help-toc a.on { background: var(--blue-50); color: var(--blue); }
+    .help-search { position: relative; margin-bottom: 22px; max-width: 560px; }
+    .help-search svg { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); width: 18px; height: 18px; color: var(--muted); }
+    .help-search .input { padding-left: 44px; height: 48px; font-size: 15px; }
+    .help-sec { scroll-margin-top: 90px; margin-bottom: 30px; }
+    .help-sec > h2 { display: flex; align-items: center; gap: 10px; font-size: 20px; margin: 0 0 12px; }
+    .help-sec > h2 svg { width: 20px; height: 20px; color: var(--blue); }
+    .qa { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); margin-bottom: 8px; overflow: hidden; }
+    .qa summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; gap: 14px; align-items: center; padding: 15px 18px; font-weight: 600; }
+    .qa summary::-webkit-details-marker { display: none; }
+    .qa summary::after { content: ""; width: 9px; height: 9px; flex: none; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg) translateY(-3px); transition: transform .25s; }
+    .qa[open] summary::after { transform: rotate(225deg) translateY(-1px); }
+    .qa summary:hover { background: var(--surface-2); }
+    .qa summary:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+    .qa .ans { padding: 0 18px 16px; line-height: 1.6; color: var(--text); max-width: 72ch; }
+    .qa .ans ol, .qa .ans ul { padding-left: 20px; margin: 6px 0; }
+    .qa .ans li { margin: 3px 0; }
+    .qa .ans code { background: var(--surface-2); padding: 1px 6px; border-radius: 5px; font-size: .92em; overflow-wrap: anywhere; }
+    .qa[open] .ans { animation: slideUp .3s ease both; }
+    .help-empty { padding: 40px 0; color: var(--muted); }
+    .kbd { display: inline-block; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 6px; padding: 0 6px; font: 600 12px var(--font-head); background: var(--surface); }
+    mark { background: color-mix(in srgb, var(--yellow) 60%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+    @media (max-width: 960px) { .help-layout { grid-template-columns: 1fr; } .help-toc { position: static; display: flex; flex-wrap: wrap; } }
+  </style>
+</head>
+<body>
+<script src="/js/app.js?v=56"></script>
+<script>
+// Help topics: [id, icon, title, [[question, answer HTML], …]]
+const HELP = [
+  ["start", "flag", "Election day checklist", [
+    ["What do I set up before election day?", `<ol>
+      <li><b>Election</b>: name, school year, date and voting hours. Schedule it so voting opens and closes by itself, or open it by hand.</li>
+      <li><b>Positions &amp; candidates</b>: add the party-lists (with logos), the positions, then the candidates with their photos.</li>
+      <li><b>Voters</b>: import the voter list and print the voting codes.</li>
+      <li><b>Settings → Email</b>: set up the Gmail that sends admin codes and invitations.</li>
+      <li>Test once: sign in as a voter on another computer and check the ballot with <b>Preview ballot</b>.</li></ol>`],
+    ["How do voters vote?", `On any computer on the school network, voters open the server's address (for example <code>http://192.168.1.10:5080</code>), enter their 11-digit Voter ID and their voting code, pick one candidate per position (or abstain), review and submit. They get a vote ticket that shows <b>that</b> they voted, not <b>who</b> they voted for.`],
+    ["How do I open, close or reopen voting?", `On the <b>Homepage</b>, the big button next to the election name opens, closes or reopens voting. You can also do it from <b>Election</b>. If you scheduled the election, it opens and closes on its own at the set times.`],
+  ]],
+  ["ballot", "list", "Positions, party-lists and candidates", [
+    ["How do I add a party-list logo?", `Go to <b>Positions &amp; candidates → Party-lists</b>, click the <b>⋯</b> button on the party-list, choose <b>Edit party-list</b>, and drag a picture onto <b>Logo</b> (or click it). JPG, PNG or WEBP, up to 3 MB. Click <b>Save</b>.`],
+    ["How do I add a candidate photo?", `In the <b>Candidates</b> tab, click <b>⋯</b> on the candidate and choose <b>Change photo</b>. The photo shows on the ballot, in Results and on the Presentation screen right away.`],
+    ["Why can't I edit the ballot?", `The ballot is locked while voting is open or scheduled, so it can't change in the middle of an election. Close voting (or remove the schedule) to edit it.`],
+  ]],
+  ["voters", "users", "Voters and voting codes", [
+    ["How do I find a voter quickly?", `Use the three dropdowns on the <b>Voters</b> page (Department, Program, Level), or press <span class="kbd">Ctrl</span> <span class="kbd">K</span> anywhere and type a name or Voter ID.`],
+    ["A voter lost their code. What do I do?", `Find the voter, open their menu and make a new code. The old code stops working. Give the new code to the student in person.`],
+    ["A voter says they can't sign in.", `<ul><li>Check that voting is <b>open</b>.</li><li>Check the Voter ID has 11 digits and the code is typed exactly.</li><li>If they already voted, they can't vote again; their vote ticket is their proof.</li><li>After too many wrong tries the sign-in is locked for a few minutes (Settings → Security).</li></ul>`],
+  ]],
+  ["present", "screen", "Presentation and results", [
+    ["How do I show live results on a projector?", `Go to <b>Presentation</b>, choose how it looks, and click <b>Open presentation</b>. To show it on another computer, make a <b>share link</b> there and open it on that computer.`],
+    ["How do I print or download the results?", `<b>Results</b> shows the full count. <b>Overview</b> has a printable report. <b>History and Data</b> lets you download the results of each finished election as a CSV file for Excel.`],
+  ]],
+  ["admins", "shield", "Admins and invitations", [
+    ["How do I add another admin?", `Admin accounts are <b>by invitation only</b>. A Head Admin goes to <b>Settings → Admins</b>, types the person's e-mail, chooses <b>Admin</b> or <b>Head Admin</b>, and clicks <b>Send invitation</b>.
+      <ol><li>They get an e-mail with a <b>Create my admin account</b> button.</li><li>They open it <b>on the server laptop</b> (admin pages only open there), enter their name and a password.</li><li>The account is active right away and they're signed in.</li></ol>
+      Only that e-mail can use the link. It works once and lasts 7 days.`],
+    ["The invitation e-mail didn't arrive.", `Ask them to check Spam. In <b>Settings → Admins</b> you can click <b>Send again</b> (this makes a new link and the old one stops working). If e-mail isn't set up, the app shows the link so you can copy it and open it on the server laptop together.`],
+    ["What's the difference between Head Admin and Admin?", `<b>Admins</b> run the election: ballot, voters, results and presentation. <b>Head Admins</b> can also invite admins, change roles, turn accounts off, remove access, and change e-mail and security settings. Keep at least two Owners so you're never locked out.`],
+    ["How do I remove someone's access?", `<b>Settings → Admins</b> → <b>Turn off</b> (they can be turned back on later) or <b>Remove access</b> (deletes their admin account). They're signed out on their next click.`],
+  ]],
+  ["signin", "lock", "Signing in and e-mail", [
+    ["How do I set up e-mail for codes and invitations?", `Use a Gmail account with 2-Step Verification on. Create an <b>App Password</b> at <code>myaccount.google.com/apppasswords</code>, then in <b>Settings → Email</b> enter server <code>smtp.gmail.com</code>, port <code>587</code>, the Gmail address, and the 16-letter App Password (not your normal password). Click <b>Send test</b>.`],
+    ["I forgot my admin password.", `On the sign-in page click <b>Forgot password?</b>, enter your admin e-mail, and type the 6-digit code from the e-mail with a new password. If e-mail isn't set up yet, the code is shown in the black server window.`],
+    ["How do Google or Microsoft sign-in work?", `A Head Admin enters the Client ID and secret in <b>Settings → Security</b>. After that, admins whose Google or Microsoft e-mail matches their admin e-mail can click the button on the sign-in page. Open the admin pages at <code>http://localhost:5080</code> for this to work.`],
+    ["Someone else might be signed in as me.", `Open <b>My profile</b> (your name at the bottom of the menu) and click <b>Sign out other devices</b>. Then change your password under <b>Account</b> on the same page.`],
+  ]],
+  ["look", "palette", "Appearance and loading screen", [
+    ["How do I change the loading screen?", `<b>Settings → Appearance → Loading screen</b>: turn it on or off, and choose the background, the logo and line colors, the line animation, the logo size and an optional message. The preview updates as you choose. Click <b>Save loading screen</b>; it shows when someone opens the site from the address bar or a search, and right after an admin or voter signs in.`],
+    ["How do I change the colors or the front-page banner?", `<b>Settings → Appearance</b>: pick the three system colors, or upload a new banner picture (an animated GIF works too) and edit the line under it.`],
+  ]],
+  ["trouble", "alert", "Troubleshooting", [
+    ["The admin page doesn't open on another computer.", `That's on purpose: admin pages only open on the server laptop. Voters use the other computers.`],
+    ["The app says the database needs an update.", `Open SSMS on the server laptop and run the scripts in the folder the message names (for example <code>Database\\upgrades\\upgrade-2026-11b-invitations</code>), in order: 00, 01, 02. Each folder has a README with the steps.`],
+    ["Voters on other computers can't reach the site.", `Check that the server laptop and the voters' computers are on the same network, that the app window is still running, and that Windows Firewall allows port 5080.`],
+  ]],
+];
+
+(async function () {
+  const me = await adminShell("help", "Help");
+  if (!me) return;
+  $("#content").innerHTML = `
+    <div class="page-head"><div class="grow"><h1>Help</h1><p class="muted">How to run the election, step by step. Search, or pick a topic.</p></div></div>
+    <div class="help-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input class="input" id="hq" type="search" placeholder="Search help, e.g. invite, logo, password" aria-label="Search help" autocomplete="off"></div>
+    <div class="help-layout">
+      <nav class="help-toc" aria-label="Help topics">${HELP.map(([id, ic, t]) => `<a href="#${id}" data-id="${id}">${icon(ic)}<span>${t}</span></a>`).join("")}</nav>
+      <div id="helpBody"></div>
+    </div>`;
+  render("");
+  $("#hq").addEventListener("input", (e) => render(e.target.value.trim()));
+  // Highlight the topic in view
+  if (location.hash && $(location.hash)) setTimeout(() => $(location.hash).scrollIntoView(), 50);
+  fadeIn($("#content"));
+})();
+
+const io = new IntersectionObserver((es) => es.forEach((x) => { if (x.isIntersecting) $$(".help-toc a").forEach((a) => a.classList.toggle("on", a.dataset.id === x.target.id)); }), { rootMargin: "-30% 0px -60% 0px" });
+function render(q) {
+  const ql = q.toLowerCase(), strip = (h) => h.replace(/<[^>]+>/g, " ");
+  const mark = (h) => !q ? h : h.replace(/(>|^)([^<]+)/g, (m, a, txt) => a + txt.replace(new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), (x) => `<mark>${x}</mark>`));
+  let n = 0;
+  const html = HELP.map(([id, ic, title, qs]) => {
+    const hits = qs.filter(([qq, a]) => !q || (qq + " " + strip(a) + " " + title).toLowerCase().includes(ql));
+    n += hits.length;
+    return hits.length ? `<section class="help-sec" id="${id}"><h2>${icon(ic)}${esc(title)}</h2>
+      ${hits.map(([qq, a]) => `<details class="qa" ${q ? "open" : ""}><summary>${mark(esc(qq))}</summary><div class="ans">${q ? mark(a) : a}</div></details>`).join("")}</section>` : "";
+  }).join("");
+  io.disconnect();
+  $("#helpBody").innerHTML = n ? html : `<div class="help-empty">Nothing matches “${esc(q)}”. Try another word, like <b>code</b>, <b>logo</b> or <b>invite</b>.</div>`;
+  $$(".help-sec").forEach((x) => io.observe(x));
+}
+</script>
+</body>
+</html>

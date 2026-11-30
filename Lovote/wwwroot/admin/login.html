@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin sign in · STI Voting</title>
+  <link rel="icon" href="/img/favicon-64.png">
+  <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
+  <script src="/js/loader.js?v=56"></script>
+  <link rel="stylesheet" href="/css/app.css?v=56">
+</head>
+<body class="auth-page" data-mode="login">
+  <div class="anim-bg" aria-hidden="true"><i></i><i></i><i></i><b></b><b></b></div>
+  <span class="login-logo" role="img" aria-label="LoVote"></span>
+  <main class="auth-wrap">
+    <section class="auth-side">
+      <div class="stage" id="stage" role="button" tabindex="0" aria-label="Rotate the building">
+        <div class="shadow"></div><div class="ring"></div><div class="ring" style="animation-delay:.2s"></div><div class="ring" style="animation-delay:.4s"></div>
+        <div class="pivot" id="pivot"><div class="scene" id="scene"></div></div>
+      </div>
+      <div class="swap" id="sideText">
+        <h1 id="sideTitle">Election administration</h1>
+        <p id="sideBody">Manage voters, the ballot and the results of the student council election.</p>
+      </div>
+    </section>
+    <section class="auth-card" aria-live="polite">
+      <div id="pane"></div>
+    </section>
+  </main>
+  <div class="auth-foot">This page only opens on the server laptop. Voters sign in from the other computers.</div>
+
+<script src="/js/app.js?v=56"></script>
+<script src="/js/login-building.js?v=56"></script>
+<script>
+const SIDE = {
+  login:  ["Election administration", "Manage voters, the ballot and the results of the student council election."],
+  accept: ["You're invited", "Create your admin account. The invitation only works for the e-mail address it was sent to."],
+  forgot: ["Forgot your password?", "We'll e-mail a 6-digit code to the address on your admin account."],
+  reset:  ["Choose a new password", "Use at least 8 characters with a letter and a number."],
+};
+let email = "";
+// Invitation link: ?invite=…&email=…#accept. Kept for this tab only and removed from the address bar.
+const INVITE = (() => {
+  const q = new URLSearchParams(location.search);
+  let v = q.get("invite") ? { token: q.get("invite"), email: q.get("email") || "" } : null;
+  try {
+    if (v) sessionStorage.setItem("sti-invite", JSON.stringify(v)); else v = JSON.parse(sessionStorage.getItem("sti-invite") || "null");
+  } catch {}
+  if (q.get("invite")) history.replaceState(null, "", location.pathname + "#accept");
+  return v;
+})();
+let INV = null;   // invitation details from the server, once checked
+
+const field = (id, label, type = "text", extra = "") =>
+  `<div class="field"><label for="${id}">${label}</label><input ${/class="/.test(extra) ? "" : 'class="input"'} id="${id}" type="${type}" ${extra}></div>`;
+const pwField = (id, label, auto) =>
+  `<div class="field"><label for="${id}">${label}</label><div class="input-wrap"><input class="input" id="${id}" type="password" autocomplete="${auto}" maxlength="128" required><button type="button" class="icon-btn eye" aria-label="Show password">${icon("eye")}</button></div><div class="caps" hidden>Caps Lock is on</div>${auto === "new-password" ? '<ul class="pw-rules"><li data-r="len"><i></i>At least 8 characters</li><li data-r="let"><i></i>A letter</li><li data-r="num"><i></i>A number</li></ul>' : ""}</div>`;
+const codeBoxes = () => `<div class="field"><label>6-digit code</label><div class="code-boxes" id="boxes">${'<input inputmode="numeric" maxlength="1" autocomplete="one-time-code" aria-label="Digit">'.repeat(6)}</div><input type="hidden" id="code"></div>`;
+
+const steps = (n) => `<div class="steps" role="img" aria-label="Step ${n} of 2"><i class="${n === 1 ? "on" : "done"}"></i><i class="${n === 2 ? "on" : ""}"></i><span>Step ${n} of 2</span></div>`;
+
+const PANES = {
+  login: () => `
+    <h2>Sign in</h2><p class="muted">Use the e-mail or username on your admin account.</p>
+    <form class="stack" id="f" novalidate>
+      <div class="alert alert-error hidden" id="err" role="alert"></div>
+      ${field("email", "E-mail or username", "text", 'autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="254" placeholder="name@school.edu or username" required')}
+      ${pwField("pw", "Password", "current-password")}
+      <button class="btn btn-primary btn-block" id="go" style="height:48px">Sign in ${icon("arrow")}</button>
+    </form>
+    <div class="auth-links"><a href="#forgot">Forgot password?</a><span class="small muted">New admins join by invitation</span></div>
+    <div id="oauth"></div>`,
+  accept: () => !INV ? `
+    <div class="invite-wait" id="invWait"><span class="spinner"></span><p class="muted">Checking your invitation…</p></div>` : INV.error ? `
+    <div class="invite-bad">
+      <span class="invite-ic bad">${icon("close")}</span>
+      <h2>This invitation can't be used</h2>
+      <p class="muted">${esc(INV.error)}</p>
+      <a class="btn btn-primary btn-block" href="#login" style="height:48px">Go to sign in</a>
+    </div>` : `
+    <h2>Create your admin account</h2>
+    <div class="invite-card">
+      <span class="invite-ic">${icon("mail")}</span>
+      <span><b>${esc(INV.invitedBy || "A Head Admin")}</b> invited you as ${INV.role === "Owner" ? "a <b>Head Admin</b>" : "an <b>administrator</b>"}.<br><span class="small muted">This link works once and expires ${esc(fmtDateTime(INV.expiresAt))}.</span></span>
+    </div>
+    <form class="stack" id="f" novalidate>
+      <div class="alert alert-error hidden" id="err" role="alert"></div>
+      <div class="field"><label for="email">E-mail</label><div class="input-wrap"><input class="input locked" id="email" type="email" value="${esc(INV.email)}" readonly aria-describedby="emHint"><span class="lock-ic" aria-hidden="true">${icon("lock")}</span></div><span class="hint" id="emHint">Your account uses the e-mail the invitation was sent to.</span></div>
+      ${field("name", "Full name", "text", `autocomplete="name" maxlength="100" value="${esc(INV.name || "")}" required`)}
+      <div class="field"><label for="uname">Username</label><input class="input" id="uname" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="30" value="${esc(suggestUsername(INV.email))}" aria-describedby="unHint" required><span class="hint" id="unHint">You can sign in with this or your e-mail. 3–30 letters, numbers, dots, dashes or underscores.</span></div>
+      ${pwField("pw", "Password", "new-password")}
+      ${pwField("pw2", "Repeat password", "new-password").replace(/<ul class="pw-rules">.*?<\/ul>/, "")}
+      <button class="btn btn-primary btn-block" id="go" style="height:48px">Create my account</button>
+    </form>
+    <div class="auth-links"><a href="#login">I already have an account</a></div>`,
+  forgot: () => `
+    ${steps(1)}<h2>Reset password</h2><p class="muted">Enter your admin e-mail.</p>
+    <form class="stack" id="f" novalidate>
+      <div class="alert alert-error hidden" id="err" role="alert"></div>
+      ${field("email", "E-mail", "email", 'autocomplete="email" maxlength="254" placeholder="name@school.edu" required')}
+      <button class="btn btn-primary btn-block" id="go" style="height:48px">Send code</button>
+    </form>
+    <div class="auth-links"><a href="#login">Back to sign in</a><a href="#reset">I have a code</a></div>`,
+  reset: () => `
+    ${steps(2)}<h2>New password</h2><p class="muted">Enter the code from the e-mail and your new password.</p>
+    <form class="stack" id="f" novalidate>
+      <div class="alert alert-error hidden" id="err" role="alert"></div>
+      <div class="alert alert-info hidden" id="note"></div>
+      ${field("email", "E-mail", "email", `autocomplete="email" maxlength="254" value="${esc(email)}" required`)}
+      ${codeBoxes()}
+      ${pwField("pw", "New password", "new-password")}
+      <button class="btn btn-primary btn-block" id="go" style="height:48px">Change password</button>
+    </form>
+    <div class="auth-links"><a href="#forgot">Send a new code</a><a href="#login">Back to sign in</a></div>`,
+};
+
+const USERNAME_RX = /^[a-z0-9][a-z0-9._-]{2,29}$/;
+const suggestUsername = (em) => (em || "").split("@")[0].toLowerCase().replace(/[^a-z0-9._-]/g, "").replace(/^[._-]+/, "").slice(0, 30);
+const isEmail = (v) => /^[^\s@]{1,64}@[^\s@]{1,190}\.[A-Za-z]{2,24}$/.test(v);
+const pwOk = (v) => v.length >= 8 && /[A-Za-z]/.test(v) && /\d/.test(v);
+// Wrong sign-in: the card shakes and the fields turn red.
+function fail(m, fields = []) {
+  const e = $("#err"); e.textContent = m; e.classList.remove("hidden");
+  const card = $(".auth-card"); card.classList.remove("shake"); void card.offsetWidth; card.classList.add("shake");
+  clearTimeout(fail.t); fail.t = setTimeout(() => card.classList.remove("shake"), 1400);
+  fields.forEach((id) => { const f = $(id); if (f) { f.classList.add("bad"); f.addEventListener("input", () => f.classList.remove("bad"), { once: true }); } });
+  $(fields[0] || "#nope")?.focus?.();
+}
+// Right sign-in: a check mark draws itself, then the admin page opens.
+function success(title, sub, then) {
+  LoginBuilding.hop(); LoginBuilding.spin();
+  $(".auth-card").insertAdjacentHTML("beforeend", `<div class="success-veil" role="status"><svg viewBox="0 0 92 92"><circle cx="46" cy="46" r="41"/><path d="M28 47l12 12 24-26"/></svg><b>${esc(title)}</b><span class="muted">${esc(sub)}</span></div>`);
+  setTimeout(then, reduceMotion ? 300 : 1300);
+}
+function note(m) { const n = $("#note"); if (n) { n.textContent = m; n.classList.remove("hidden"); } }
+
+const ORDER = { login: 0, accept: 1, forgot: 1, reset: 2 };
+let lastMode = null;
+function show(mode, msg) {
+  if (!PANES[mode]) mode = "login";
+  const dir = lastMode == null ? "" : ORDER[mode] >= ORDER[lastMode] ? "from-right" : "from-left";
+  // Changing step: the building and the card glide to their new places, and the building hops.
+  const moved = lastMode != null && lastMode !== mode, parts = [$(".auth-side"), $(".auth-card")], was = parts.map((p) => p.getBoundingClientRect());
+  lastMode = mode;
+  document.body.dataset.mode = mode;
+  LoginBuilding.size();
+  if (moved) { LoginBuilding.hop(); if (mode === "reset") LoginBuilding.spin(); }
+  const side = $("#sideText");
+  side.classList.add("out");
+  setTimeout(() => { $("#sideTitle").textContent = SIDE[mode][0]; $("#sideBody").textContent = SIDE[mode][1]; side.classList.remove("out"); }, 220);
+  // The old step slides out while the new one's parts slide in one after another.
+  const slide = moved && !reduceMotion, x = dir === "from-left" ? -56 : 56, old = slide && $("#pane .pane");
+  $(".pane-out")?.remove();
+  const box = old && { top: old.offsetTop, left: old.offsetLeft, width: old.offsetWidth };
+  $("#pane").innerHTML = `<div class="pane" ${slide ? 'style="animation:none"' : ""}>${PANES[mode]()}</div>`;
+  if (old) {
+    old.className = "pane-out"; old.inert = true;
+    $$("[id]", old).forEach((el) => el.removeAttribute("id"));
+    Object.assign(old.style, { position: "absolute", animation: "none", pointerEvents: "none", top: box.top + "px", left: box.left + "px", width: box.width + "px" });
+    $(".auth-card").append(old);
+    const gone = old.animate([{ opacity: 1 }, { opacity: 0, transform: `translateX(${-x}px)` }], { duration: 200, easing: "cubic-bezier(.4,0,1,1)", fill: "forwards" });
+    gone.onfinish = () => old.remove();
+  }
+  if (slide) $$("#pane .pane > :not(form), #pane form > :not(.hidden)").forEach((el, i) => el.animate([{ opacity: 0, transform: `translateX(${x}px)` }, { opacity: 1, transform: "none" }], { duration: 480, delay: 170 + Math.min(i, 9) * 32, easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards" }));
+  if (moved && !reduceMotion && innerWidth > 900) parts.forEach((p, i) => { const now = p.getBoundingClientRect(); p.animate([{ transform: `translate(${was[i].left - now.left}px,${was[i].top - now.top}px)` }, { transform: "none" }], { duration: 1100, easing: "cubic-bezier(.3,.7,.2,1)" }); });
+  if (msg) note(msg);
+  // Show / hide password, strength bar
+  $$(".eye").forEach((b) => (b.onclick = () => { const i = b.previousElementSibling, s = i.type === "password"; i.type = s ? "text" : "password"; b.innerHTML = icon(s ? "eyeOff" : "eye"); b.setAttribute("aria-label", s ? "Hide password" : "Show password"); }));
+  $$(".caps").forEach((c) => { const i = $("input", c.parentElement); ["keydown", "keyup"].forEach((t) => i.addEventListener(t, (e) => (c.hidden = !e.getModifierState?.("CapsLock")))); i.addEventListener("blur", () => (c.hidden = true)); });
+  // Password rules tick as they're met.
+  const pw = $("#pw"), rules = $(".pw-rules");
+  if (pw && rules) pw.addEventListener("input", () => {
+    const v = pw.value;
+    $('[data-r="len"]', rules).classList.toggle("ok", v.length >= 8);
+    $('[data-r="let"]', rules).classList.toggle("ok", /[A-Za-z]/.test(v));
+    $('[data-r="num"]', rules).classList.toggle("ok", /\d/.test(v));
+    if (pwOk(v) && !$("#go").classList.contains("ready")) LoginBuilding.hop();
+    $("#go").classList.toggle("ready", pwOk(v));
+  });
+  // 6 code boxes: type, paste or backspace across them; the hidden #code holds the value.
+  const boxes = $$("#boxes input");
+  if (boxes.length) {
+    const sync = () => ($("#code").value = boxes.map((b) => b.value).join(""));
+    boxes.forEach((b, i) => {
+      b.addEventListener("input", () => {
+        const d = b.value.replace(/\D/g, "");
+        if (d.length > 1) { d.slice(0, 6 - i).split("").forEach((c, k) => (boxes[i + k].value = c)); boxes[Math.min(5, i + d.length - 1)].focus(); }
+        else { b.value = d; if (d && i < 5) boxes[i + 1].focus(); }
+        sync();
+      });
+      b.addEventListener("keydown", (e) => { if (e.key === "Backspace" && !b.value && i > 0) { boxes[i - 1].focus(); boxes[i - 1].value = ""; sync(); } });
+      b.addEventListener("paste", (e) => { e.preventDefault(); const d = (e.clipboardData.getData("text") || "").replace(/\D/g, "").slice(0, 6); d.split("").forEach((c, k) => boxes[k] && (boxes[k].value = c)); sync(); boxes[Math.min(5, d.length)]?.focus(); });
+    });
+  }
+  // Google / Microsoft buttons (only when a Head Admin has set them up)
+  if ($("#f")) $("#f").onsubmit = (e) => { e.preventDefault(); submit[mode](); };
+  if (mode === "accept" && !INV) checkInvite();
+  const r = $("#resend"); if (r) r.onclick = async (e) => { e.preventDefault(); try { const x = await api("/api/admin/auth/resend", { body: { email } }); note(x.message); } catch (err) { fail(err.message); } };
+  ($("#pane input:not([readonly])") || {}).focus?.();
+  renderOauth();
+}
+// Google and Microsoft buttons are always shown. If a Head Admin hasn't set one up yet
+// (Security Settings), clicking it explains that instead of signing in.
+function renderOauth() {
+  if (document.body.dataset.mode !== "login" || !$("#oauth")) return;
+  const P = PROVIDERS || {};
+  const btn = (k, name, logo) => P[k] === false
+    ? `<button class="btn" type="button" data-off="${name}">${logo} Sign in with ${name}</button>`
+    : `<a class="btn" href="/api/admin/oauth/${k}/start">${logo} Sign in with ${name}</a>`;
+  $("#oauth").innerHTML = `<div class="or">or</div><div class="oauth">${btn("google", "Google", googleLogo())}${btn("microsoft", "Microsoft", microsoftLogo())}</div>`;
+  $$("[data-off]").forEach((b) => (b.onclick = () => fail(`${b.dataset.off} sign-in isn't set up yet. Sign in with your e-mail and password, then a Head Admin can turn it on in Security Settings.`)));
+}
+
+const submit = {
+  async login() {
+    const id = $("#email").value.trim(), pw = $("#pw").value;
+    if (!id) return fail("Enter your e-mail or username.", ["#email"]);
+    if (!pw) return fail("Enter your password.", ["#pw"]);
+    const done = busy($("#go"), "Checking");
+    try { await api("/api/admin/login", { body: { email: id, password: pw } }); success("Signed in", "Opening the admin homepage…", () => { window.StiLoader?.next(); location.href = "/admin/"; }); }
+    catch (e) { done(); fail(e.message, e.status === 401 ? ["#email", "#pw"] : []); }
+  },
+  async accept() {
+    const name = $("#name").value.trim(), username = $("#uname").value.trim().toLowerCase(), pw = $("#pw").value;
+    if (name.length < 2) return fail("Enter your full name.", ["#name"]);
+    if (!USERNAME_RX.test(username)) return fail("Use 3–30 letters, numbers, dots, dashes or underscores for the username, starting with a letter or number.", ["#uname"]);
+    if (!pwOk(pw)) return fail("Use at least 8 characters with a letter and a number.", ["#pw"]);
+    if (pw !== $("#pw2").value) return fail("The passwords don't match.", ["#pw2"]);
+    const done = busy($("#go"), "Creating account");
+    try {
+      const r = await api("/api/admin/auth/invite/accept", { body: { email: INV.email, token: INVITE.token, name, username, password: pw } });
+      try { sessionStorage.removeItem("sti-invite"); } catch {}
+      const via = [r.google && "Google", r.microsoft && "Microsoft"].filter(Boolean).join(" or ");
+      success("Welcome, " + name.split(" ")[0], via ? `Your account is ready. Next time you can also use Continue with ${via}.` : "Your admin account is ready. Opening the homepage…", () => { window.StiLoader?.next(); location.href = "/admin/"; });
+    } catch (e) { done(); fail(e.message, /username/i.test(e.message) ? ["#uname"] : e.status === 400 && /password/i.test(e.message) ? ["#pw"] : []); }
+  },
+  async forgot() {
+    const em = $("#email").value.trim();
+    if (!isEmail(em)) return fail("Enter a valid e-mail address.", ["#email"]);
+    const done = busy($("#go"), "Sending");
+    try { const r = await api("/api/admin/auth/forgot", { body: { email: em } }); email = em.toLowerCase(); location.hash = "reset"; setTimeout(() => note(r.message + (r.outbox ? " (Test mode: the code is in the server window.)" : "")), 30); }
+    catch (e) { fail(e.message); done(); }
+  },
+  async reset() {
+    const em = $("#email").value.trim(), code = $("#code").value, pw = $("#pw").value;
+    if (!isEmail(em)) return fail("Enter a valid e-mail address.", ["#email"]);
+    if (!/^\d{6}$/.test(code)) return fail("Enter the 6-digit code.");
+    if (!pwOk(pw)) return fail("Use at least 8 characters with a letter and a number.", ["#pw"]);
+    const done = busy($("#go"), "Saving");
+    try {
+      await api("/api/admin/auth/reset", { body: { email: em, code, password: pw } }); email = em.toLowerCase();
+      $("#boxes").classList.add("ok");
+      setTimeout(() => success("Password changed", "You're signed in. Opening the admin homepage…", () => { window.StiLoader?.next(); location.href = "/admin/"; }), 450);
+    }
+    catch (e) { done(); fail(e.message); }
+  },
+};
+
+// Coming back from Google / Microsoft: ?welcome=1 (signed in) or ?error=…
+let PROVIDERS = null;
+const qs = new URLSearchParams(location.search);
+addEventListener("hashchange", () => show(location.hash.slice(1) || "login"));
+// Checks the invitation link, then shows the form (or why it can't be used).
+async function checkInvite() {
+  if (!INVITE) INV = { error: "Open the link from your invitation e-mail. Admin accounts can only be created from an invitation." };
+  else {
+    try { INV = await api(`/api/admin/auth/invite?email=${encodeURIComponent(INVITE.email)}&token=${encodeURIComponent(INVITE.token)}`); }
+    catch (e) { INV = { error: e.message }; try { sessionStorage.removeItem("sti-invite"); } catch {} }
+  }
+  if (document.body.dataset.mode === "accept") { lastMode = "login"; show("accept"); }
+}
+api("/api/admin/oauth/providers").then((p) => { PROVIDERS = p; renderOauth(); }).catch(() => {});
+const startMode = ["signup", "verify"].includes(location.hash.slice(1)) ? "login" : location.hash.slice(1) || (INVITE ? "accept" : "login");
+show(startMode);
+if (qs.get("error")) { setTimeout(() => fail(qs.get("error")), 200); history.replaceState(null, "", location.pathname + location.hash); }
+if (qs.get("welcome")) { history.replaceState(null, "", location.pathname); success("Signed in", "Opening the admin homepage…", () => { window.StiLoader?.next(); location.href = "/admin/"; }); }
+else if (startMode !== "accept") api("/api/admin/me").then(() => (location.href = "/admin/")).catch(() => {});
+</script>
+</body>
+</html>
