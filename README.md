@@ -1,3 +1,4 @@
+![image alt](file:///C:/Users/Lenovo/Downloads/LoVote%20Logo.html)
 ## About LoVote
 
 LoVote is a student election system for STI College. Students vote on
