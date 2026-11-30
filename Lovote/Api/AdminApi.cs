@@ -21,10 +21,11 @@ public static class AdminApi
     {
         var g = app.MapGroup("/api/admin").RequireAuthorization("admin");
 
-        g.MapGet("/me", (Organization org, Council council, ClaimsPrincipal user) =>
+        g.MapGet("/me", (Organization org, Elections all, Council council, ClaimsPrincipal user) =>
         {
             org.Schedule.Tick();
             var election = org.Store.Read(db => db.Election);
+            var elections = all.All.Select(o => o.Store.Read(db => new { o.Id, o.Name, election = new { db.Election.Name, db.Election.Status } })).ToList();
             return council.Read(db =>
             {
                 var a = AuthApi.Me(db, user);
@@ -32,6 +33,7 @@ public static class AdminApi
                 {
                     a.Username, a.Name, a.Email, a.EmailVerified, a.Role, isOwner = a.IsOwner, photo = ProfileApi.Get(db, a.Username).Photo,
                     org = new { org.Id, org.Name },
+                    elections = elections.Where(o => a.IsOwner || o.Id == 0).ToList(),   // only Head Admins can open the others
                     election, usingDefaultPassword = db.Settings.GetValueOrDefault(Seed.FirstPasswordKey) == a.PasswordHash,
                     pendingAdmins = a.IsOwner ? db.Admins.Count(x => x.Status == "Pending" && x.EmailVerified) : 0,
                     adminIdleMinutes = SettingsApi.Get(db, AppConfig.SecurityKey, AppConfig.DefaultSecurity).AdminIdleMinutes,

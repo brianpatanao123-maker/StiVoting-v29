@@ -6,6 +6,12 @@ using Microsoft.AspNetCore.DataProtection;
 using StiVoting.Api;
 using StiVoting.Data;
 
+// Clicking inside the server window would select text (QuickEdit) and freeze the server until Esc.
+if (OperatingSystem.IsWindows() && GetConsoleMode(GetStdHandle(-10), out var mode)) SetConsoleMode(GetStdHandle(-10), (mode & ~0x40u) | 0x80u);
+[System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern nint GetStdHandle(int which);
+[System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool GetConsoleMode(nint console, out uint mode);
+[System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool SetConsoleMode(nint console, uint mode);
+
 var builder = WebApplication.CreateBuilder(args);
 
 // ---------------- Database: Microsoft SQL Server (StiVotingDB) ----------------

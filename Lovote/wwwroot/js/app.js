@@ -43,6 +43,8 @@ ICONS.mail = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
 ICONS.clock = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v4h4"/><path d="M12 7v5l3 2"/></svg>';
 ICONS.calendar = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16" rx="2"/><path d="M3 9.5h18M8 3v3M16 3v3M8 14h3"/></svg>';
 ICONS.palette = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.7-.9 1.4-1.9-.4-1.2.4-2.1 1.6-2.1H17a4 4 0 0 0 4-4c0-5.5-4-10-9-10z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10" cy="7" r="1.2"/><circle cx="15" cy="7.5" r="1.2"/></svg>';
+ICONS.elections = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="m9 12 2 2 4-4"/></svg>';
+ICONS.building = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/><path d="M9 9v.01M9 12v.01M9 15v.01M9 18v.01"/></svg>';
 ICONS.down = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
 ICONS.pie = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12A9 9 0 1 1 12 3"/><path d="M12 3a9 9 0 0 1 9 9h-9z"/></svg>';
 ICONS.chart = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>';
@@ -90,7 +92,9 @@ function reloadElection() { try { sessionStorage.removeItem("sti-me"); } catch {
 function openElection(id, to = "/admin/") {
   document.cookie = "sti_org=" + id + ";path=/;samesite=strict";
   try { sessionStorage.removeItem("sti-me"); } catch {}
-  location.href = to;
+  // Same page with another #section: the browser wouldn't reload by itself, and would keep the old election's data.
+  if (to.split("#")[0] === location.pathname) { history.replaceState(null, "", to); location.reload(); }
+  else location.href = to;
 }
 
 async function api(path, opts = {}) {
@@ -303,22 +307,29 @@ function stepper(active) {
 }
 
 // ------------ Admin shell ------------
-// Admin menu. Settings sections are hash links into settings.html (#email, #security…).
+// Admin menu: key, link, icon, name in the menu, name in search and the top bar (if different).
 const ADMIN_NAV = [
-  ["Navigation", [
+  ["Main", [
     ["home", "/admin/", "home", "Dashboard"],
-    ["overview", "/admin/overview.html", "grid", "Analytics"],
-    ["election", "/admin/settings.html#election", "calendar", "Election"],
-    ["clubs", "/admin/organizations.html", "flag", "Organizations"],
-    ["ballot", "/admin/candidates.html", "list", "Positions and Candidates"],
-    ["voters", "/admin/voters.html", "users", "Voters"],
     ["presentation", "/admin/settings.html#presentation", "screen", "Presentation"],
-    ["results", "/admin/results.html", "chart", "Result"],
-    ["data", "/admin/settings.html#data", "clock", "History and data"],
+    ["clubs", "/admin/organizations.html", "elections", "Elections", "Organizations"],
+  ]],
+  ["Academic", [
+    ["data", "/admin/settings.html#data", "calendar", "Terms", "History and data"],
+    ["programs", "", "building", "Programs & Careers"],   // no page yet
+    ["voters", "/admin/voters.html", "users", "Students", "Voters"],
   ]],
   ["System", [
     ["settings", "/admin/settings.html#appearance", "gear", "Settings"], ["help", "/admin/help.html", "help", "Help"],
   ]],
+];
+// The links inside each election in the menu.
+const ELECTION_NAV = [
+  ["overview", "/admin/overview.html", "chart", "Manage", "Analytics"],
+  ["partylists", "/admin/candidates.html#partylists", "flag", "Party lists"],
+  ["ballot", "/admin/candidates.html#positions", "list", "Ballot", "Positions and Candidates"],
+  ["results", "/admin/results.html", "pie", "Results"],
+  ["election", "/admin/settings.html#election", "gear", "Settings", "Election settings"],
 ];
 // The kinds of settings sit as buttons in the top bar of every admin page.
 const SETTINGS_TABS = [
@@ -329,27 +340,46 @@ const SETTINGS_TABS = [
   ["about", "/admin/settings.html#about", "info", "About", "About LoVote"],
 ];
 const HEAD_ONLY = ["email", "security"];   // settings sections only Head Admins see
-const ADMIN_LABEL =Object.fromEntries([...ADMIN_NAV.flatMap(([, items]) => items.map(([k, , , l]) => [k, l])), ...SETTINGS_TABS.map(([k, , , , l]) => [k, l]), ["profile", "My profile"]]);
+const NAV_PAGES = [...ADMIN_NAV.flatMap(([, items]) => items), ...ELECTION_NAV].map(([k, href, ic, name, label]) => ({ k, href, ic, label: label || name }));
+const ADMIN_LABEL = Object.fromEntries([...NAV_PAGES.map((p) => [p.k, p.label]), ...SETTINGS_TABS.map(([k, , , , l]) => [k, l]), ["profile", "My profile"]]);
 
-function openNavOrgs(open) {
-  const b = $(".nav-drop button"); if (!b) return;
-  b.setAttribute("aria-expanded", String(open));
-  $("#navOrgs").hidden = !open;
+// Every election in the menu, each opening to its own links. The one being shown starts open.
+const NAV_STATUS = { Open: ["live", "LIVE"], Scheduled: ["soon", "UPCOMING"], Closed: ["ended", "ENDED"] };
+let navKey = "";
+function drawElections(list) {
+  const box = $(".sb-elections"), was = Object.fromEntries($$(".sb-grp", box).map((g) => [g.dataset.id, g.classList.contains("open")]));
+  box.innerHTML = list.map((o) => {
+    const here = String(o.id) === ORG, open = was[o.id] ?? here, [cls, badge] = NAV_STATUS[o.election.status] || ["setup", "SETUP"];
+    return `<div class="sb-grp ${cls}${open ? " open" : ""}${here ? " here" : ""}" data-id="${o.id}">
+      <button type="button" aria-expanded="${open}" aria-controls="sbg-${o.id}" title="${esc(o.name)} - ${esc(o.election.name)}"><span class="dot"></span><span class="nm">${esc(o.name)}</span><span class="badge">${badge}</span>${icon("down")}</button>
+      <div class="sb-tree" id="sbg-${o.id}"><div>${ELECTION_NAV.map(([k, href, ic, label]) => `<a class="sb-sub" href="${href}" data-k="${k}">${icon(ic)}<span>${label}</span></a>`).join("")}</div></div>
+    </div>`;
+  }).join("");
+  $$(".sb-grp", box).forEach((g) => {
+    const b = $("button", g);
+    b.onclick = () => b.setAttribute("aria-expanded", String(g.classList.toggle("open")));
+    $$("a", g).forEach((a) => a.addEventListener("click", (ev) => {
+      $(".admin").classList.remove("open");
+      if (g.dataset.id !== ORG) { ev.preventDefault(); openElection(g.dataset.id, a.getAttribute("href")); }
+    }));
+  });
+  setNavActive(navKey);
 }
 function setNavActive(key) {
-  const inSettings = SETTINGS_TABS.some(([k]) => k === key);
-  $$(".set-tabs a").forEach((a) => {
-    const on = a.dataset.k === key;
+  navKey = key;
+  const inSettings = SETTINGS_TABS.some(([k]) => k === key), sub = ELECTION_NAV.find(([k]) => k === key);
+  const mark = (a, on) => {
     a.classList.toggle("active", on);
     if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
-  });
-  $$(".sidebar nav a, .sidebar .me-link, .top-me").forEach((a) => {
-    const on = (a.dataset.k || (a.classList.contains("top-me") ? "profile" : "")) === (inSettings ? "settings" : key);
-    a.classList.toggle("active", on);
-    if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
-  });
-  if (key === "election" || key === "clubs") openNavOrgs(true);
-  const c = $(".crumbs b"); if (c && ADMIN_LABEL[key]) c.textContent = ADMIN_LABEL[key];
+  };
+  $$(".set-tabs a").forEach((a) => mark(a, a.dataset.k === key));
+  $$(".sidebar a.sb-it, .sidebar .me-link, .top-me").forEach((a) =>
+    mark(a, (a.dataset.k || (a.classList.contains("top-me") ? "profile" : "")) === (inSettings ? "settings" : key)));
+  $$(".sb-grp").forEach((g) => $$("a", g).forEach((a) => mark(a, g.classList.contains("here") && a.dataset.k === key)));
+  if (sub) $(".sidebar a[data-k=clubs]")?.classList.add("active");
+  const c = $(".crumbs b"), here = $(".sb-grp.here .nm");
+  if (c && sub && here) c.textContent = `${here.textContent} / ${sub[3]}`;
+  else if (c && ADMIN_LABEL[key]) c.textContent = ADMIN_LABEL[key];
 }
 
 // The signed-in admin's photo, or their initials.
@@ -374,19 +404,15 @@ async function adminShell(active, crumb) {
     for (let i = SETTINGS_TABS.length - 1; i >= 0; i--) if (HEAD_ONLY.includes(SETTINGS_TABS[i][0])) SETTINGS_TABS.splice(i, 1);
     for (let i = SEARCH_PAGES.length - 1; i >= 0; i--) if (HEAD_ONLY.includes(SEARCH_PAGES[i].k)) SEARCH_PAGES.splice(i, 1);
   }
-  const e = me.election;
   const shell = document.createElement("div");
   shell.className = "admin";
   shell.innerHTML = `
-    <aside class="sidebar" aria-label="Admin navigation">
+    <aside class="sidebar sb2" aria-label="Admin navigation">
       <a class="brand" href="/admin/">${brand("Election Administration")}</a>
-      <div class="election-box"><span style="opacity:.7">Current election</span><b>${esc(e.name)}</b>${statusPill(e.status)}<div style="margin-top:8px;opacity:.7">${esc(e.schoolYear)}</div></div>
-      <nav>${ADMIN_NAV.map(([group, items]) => `<div class="nav-group">${group}</div>` + items.map(([k, href, ic, label]) => {
-        const link = `<a href="${href}" data-k="${k}"${k === "clubs" ? ' class="nav-sub"' : ""}>${icon(ic)}<span>${label}</span>${k === "settings" && me.pendingAdmins ? `<span class="nav-badge" title="Admin requests waiting">${me.pendingAdmins}</span>` : ""}</a>`;
-        // Organizations drops down from Election.
-        return k === "election" ? `<div class="nav-drop">${link}<button type="button" aria-label="Show Organizations" aria-expanded="false" aria-controls="navOrgs">${icon("down")}</button></div>`
-          : k === "clubs" ? `<div id="navOrgs" hidden>${link}</div>` : link;
-      }).join("")).join("")}</nav>
+      <nav class="sb-nav">${ADMIN_NAV.map(([group, items]) => `<div class="nav-group">${group}</div>` + items.map(([k, href, ic, label]) =>
+        (href ? `<a class="sb-it" href="${href}" data-k="${k}">${icon(ic)}<span>${label}</span>${k === "settings" && me.pendingAdmins ? `<span class="nav-badge" title="Admin requests waiting">${me.pendingAdmins}</span>` : ""}</a>`
+          : `<span class="sb-it sb-off" aria-disabled="true" title="Not available yet">${icon(ic)}<span>${esc(label)}</span><span class="sb-tag">SOON</span></span>`)
+        + (k === "clubs" ? '<div class="sb-elections"></div>' : "")).join("")).join("")}</nav>
       <div class="side-foot">
         <a class="me-link" href="/admin/profile.html" data-k="profile" title="My profile">${meAvatar(me, "avatar-sm")}<span><b>${esc(me.name)}</b><small>${me.isOwner ? "Head Admin" : "Administrator"} · My profile</small></span></a>
         <button onclick="logout('/admin/login.html')">${icon("logout")} Sign out of admin</button>
@@ -412,14 +438,15 @@ async function adminShell(active, crumb) {
     obs.disconnect(); main.classList.add("content-in");
     setTimeout(() => main.classList.remove("content-in"), 900);
   }).observe(main, { childList: true });
-  setNavActive(active);
-  $(".nav-drop button", shell).onclick = (ev) => openNavOrgs(ev.currentTarget.getAttribute("aria-expanded") !== "true");
+  navKey = active;
+  drawElections(me.elections || []);
   $(".menu-btn", shell).onclick = () => shell.classList.add("open");
   $(".scrim", shell).onclick = () => shell.classList.remove("open");
-  $$(".sidebar nav a", shell).forEach((a) => a.addEventListener("click", () => shell.classList.remove("open")));
+  $$(".sidebar a.sb-it", shell).forEach((a) => a.addEventListener("click", () => shell.classList.remove("open")));
   if (cached) {
     try { me = await fresh; }
     catch { try { sessionStorage.removeItem("sti-me"); } catch {} location.href = "/admin/login.html"; return null; }
+    drawElections(me.elections || []);
   }
   idleSignOut(me.adminIdleMinutes || 30, "/admin/login.html");
   // Another tab switched to a different election: this tab follows, so nothing is saved into the wrong one.
@@ -431,8 +458,8 @@ async function adminShell(active, crumb) {
 // =============================================================
 // SEARCH — Ctrl+K (or the search box) from any admin page.
 // =============================================================
-const SEARCH_PAGES = [...ADMIN_NAV.flatMap(([, items]) => items.map(([k, href, ic, label]) => ({ k, href, ic, label }))),
-  ...SETTINGS_TABS.map(([k, href, ic, , label]) => ({ k, href, ic, label })), { k: "profile", href: "/admin/profile.html", ic: "user", label: "My profile" }].filter((p) => p.k !== "settings");
+const SEARCH_PAGES = [...NAV_PAGES,
+  ...SETTINGS_TABS.map(([k, href, ic, , label]) => ({ k, href, ic, label })), { k: "profile", href: "/admin/profile.html", ic: "user", label: "My profile" }].filter((p) => p.k !== "settings" && p.href);
 function openSearch(initial = "") {
   if ($(".search-modal")) return;
   let seq = 0, items = [], sel = 0;

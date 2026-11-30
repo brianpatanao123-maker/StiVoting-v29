@@ -6,8 +6,8 @@
   <title>Positions &amp; candidates · STI Voting Admin</title>
   <link rel="icon" href="/img/favicon-64.png">
   <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
-  <script src="/js/loader.js?v=59"></script>
-  <link rel="stylesheet" href="/css/app.css?v=59">
+  <script src="/js/loader.js?v=60"></script>
+  <link rel="stylesheet" href="/css/app.css?v=60">
   <style>
     .party-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
     .party-box { display: flex; flex-direction: column; }
@@ -18,14 +18,15 @@
   </style>
 </head>
 <body>
-<script src="/js/app.js?v=59"></script>
+<script src="/js/app.js?v=60"></script>
 <script>
 let C, locked = false, tab = location.hash.slice(1) || "partylists";
 const CF = { position: "", partylist: "", q: "" };
 
 (async function () {
-  if (!(await adminShell("ballot", "Positions & candidates"))) return;
+  if (!(await adminShell(tab === "partylists" ? "partylists" : "ballot", "Positions & candidates"))) return;
   closeMenusOnOutsideClick();
+  addEventListener("hashchange", () => { tab = location.hash.slice(1) || "partylists"; if (C) render(); });   // Party lists and Ballot in the menu
   await load();
   // Quick actions from the dashboard: ?add=candidate | partylist | position
   const add = new URLSearchParams(location.search).get("add");
@@ -51,6 +52,7 @@ const LOCK_MSG = () => ({ Open: "Voting is open, so the ballot is locked. Close 
 const dis = () => (locked ? `disabled title="${esc(LOCK_MSG())}"` : "");
 
 function render() {
+  setNavActive(tab === "partylists" ? "partylists" : "ballot");
   const ind = C.candidates.filter((c) => c.partylistId == null).length;
   $("#content").innerHTML = `
     <div class="page-head">
