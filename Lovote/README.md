@@ -1,6 +1,6 @@
 # Lovote Voting — Student Council Election (C# / ASP.NET Core)
 
-A school election system with an STI blue-and-yellow theme. Students sign in with a Voter ID and
+A school election system with an Lovote blue-and-yellow theme. Students sign in with a Voter ID and
 voting code, choose candidates (browsable by party-list), review, and get a participation ticket.
 College and Basic Education (JHS/SHS) vote in **separate elections**: each sees only its own officers
 plus its program's representative. Admins manage voters by department, program and level, set up
