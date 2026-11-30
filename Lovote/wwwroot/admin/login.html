@@ -6,8 +6,8 @@
   <title>Admin sign in · STI Voting</title>
   <link rel="icon" href="/img/favicon-64.png">
   <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
-  <script src="/js/loader.js?v=56"></script>
-  <link rel="stylesheet" href="/css/app.css?v=56">
+  <script src="/js/loader.js?v=58"></script>
+  <link rel="stylesheet" href="/css/app.css?v=58">
 </head>
 <body class="auth-page" data-mode="login">
   <div class="anim-bg" aria-hidden="true"><i></i><i></i><i></i><b></b><b></b></div>
@@ -29,8 +29,8 @@
   </main>
   <div class="auth-foot">This page only opens on the server laptop. Voters sign in from the other computers.</div>
 
-<script src="/js/app.js?v=56"></script>
-<script src="/js/login-building.js?v=56"></script>
+<script src="/js/app.js?v=58"></script>
+<script src="/js/login-building.js?v=58"></script>
 <script>
 const SIDE = {
   login:  ["Election administration", "Manage voters, the ballot and the results of the student council election."],
@@ -217,7 +217,7 @@ const submit = {
     if (!id) return fail("Enter your e-mail or username.", ["#email"]);
     if (!pw) return fail("Enter your password.", ["#pw"]);
     const done = busy($("#go"), "Checking");
-    try { await api("/api/admin/login", { body: { email: id, password: pw } }); success("Signed in", "Opening the admin homepage…", () => { window.StiLoader?.next(); location.href = "/admin/"; }); }
+    try { await api("/api/admin/login", { body: { email: id, password: pw } }); success("Signed in", "Opening the dashboard…", () => { window.StiLoader?.next(); location.href = "/admin/"; }); }
     catch (e) { done(); fail(e.message, e.status === 401 ? ["#email", "#pw"] : []); }
   },
   async accept() {
@@ -231,7 +231,7 @@ const submit = {
       const r = await api("/api/admin/auth/invite/accept", { body: { email: INV.email, token: INVITE.token, name, username, password: pw } });
       try { sessionStorage.removeItem("sti-invite"); } catch {}
       const via = [r.google && "Google", r.microsoft && "Microsoft"].filter(Boolean).join(" or ");
-      success("Welcome, " + name.split(" ")[0], via ? `Your account is ready. Next time you can also use Continue with ${via}.` : "Your admin account is ready. Opening the homepage…", () => { window.StiLoader?.next(); location.href = "/admin/"; });
+      success("Welcome, " + name.split(" ")[0], via ? `Your account is ready. Next time you can also use Continue with ${via}.` : "Your admin account is ready. Opening the dashboard…", () => { window.StiLoader?.next(); location.href = "/admin/"; });
     } catch (e) { done(); fail(e.message, /username/i.test(e.message) ? ["#uname"] : e.status === 400 && /password/i.test(e.message) ? ["#pw"] : []); }
   },
   async forgot() {
@@ -250,7 +250,7 @@ const submit = {
     try {
       await api("/api/admin/auth/reset", { body: { email: em, code, password: pw } }); email = em.toLowerCase();
       $("#boxes").classList.add("ok");
-      setTimeout(() => success("Password changed", "You're signed in. Opening the admin homepage…", () => { window.StiLoader?.next(); location.href = "/admin/"; }), 450);
+      setTimeout(() => success("Password changed", "You're signed in. Opening the dashboard…", () => { window.StiLoader?.next(); location.href = "/admin/"; }), 450);
     }
     catch (e) { done(); fail(e.message); }
   },
@@ -273,7 +273,7 @@ api("/api/admin/oauth/providers").then((p) => { PROVIDERS = p; renderOauth(); })
 const startMode = ["signup", "verify"].includes(location.hash.slice(1)) ? "login" : location.hash.slice(1) || (INVITE ? "accept" : "login");
 show(startMode);
 if (qs.get("error")) { setTimeout(() => fail(qs.get("error")), 200); history.replaceState(null, "", location.pathname + location.hash); }
-if (qs.get("welcome")) { history.replaceState(null, "", location.pathname); success("Signed in", "Opening the admin homepage…", () => { window.StiLoader?.next(); location.href = "/admin/"; }); }
+if (qs.get("welcome")) { history.replaceState(null, "", location.pathname); success("Signed in", "Opening the dashboard…", () => { window.StiLoader?.next(); location.href = "/admin/"; }); }
 else if (startMode !== "accept") api("/api/admin/me").then(() => (location.href = "/admin/")).catch(() => {});
 </script>
 </body>

@@ -306,8 +306,8 @@ function stepper(active) {
 // Admin menu. Settings sections are hash links into settings.html (#email, #security…).
 const ADMIN_NAV = [
   ["Navigation", [
-    ["home", "/admin/", "home", "Homepage"],
-    ["overview", "/admin/overview.html", "grid", "Overview"],
+    ["home", "/admin/", "home", "Dashboard"],
+    ["overview", "/admin/overview.html", "grid", "Analytics"],
     ["election", "/admin/settings.html#election", "calendar", "Election"],
     ["clubs", "/admin/organizations.html", "flag", "Organizations"],
     ["ballot", "/admin/candidates.html", "list", "Positions and Candidates"],
@@ -406,7 +406,7 @@ async function adminShell(active, crumb) {
   document.body.prepend(shell);
   // When the page's data replaces the loading placeholder, slide its sections in.
   const main = $("#content", shell);
-  // Only the first time: Overview, Results and Homepage redraw every 30 s and must not replay it.
+  // Only the first time: Analytics, Results and Dashboard redraw every 30 s and must not replay it.
   new MutationObserver((_, obs) => {
     if (main.querySelector('[aria-busy="true"]')) return;
     obs.disconnect(); main.classList.add("content-in");

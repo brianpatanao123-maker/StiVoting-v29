@@ -3,20 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Homepage · STI Voting Admin</title>
+  <title>Dashboard · STI Voting Admin</title>
   <link rel="icon" href="/img/favicon-64.png">
   <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
-  <script src="/js/loader.js?v=56"></script>
-  <link rel="stylesheet" href="/css/app.css?v=56">
+  <script src="/js/loader.js?v=58"></script>
+  <link rel="stylesheet" href="/css/app.css?v=58">
 </head>
 <body>
 <script src="/vendor/gsap.min.js"></script>
-<script src="/js/app.js?v=56"></script>
+<script src="/js/app.js?v=58"></script>
 <script>
 let ME, O, H = [];
 
 (async function () {
-  ME = await adminShell("home", "Homepage");
+  ME = await adminShell("home", "Dashboard");
   if (!ME) return;
   await load();
   window._timer = refreshTimer("#tick", 30, load);
@@ -51,7 +51,7 @@ function render() {
       ["calendar", "Election", "Schedule, status and details", "/admin/settings.html#election", statusPill(e.status)],
       ["screen", "Presentation", "Live results slideshow", "/admin/settings.html#presentation", ""],
       ["chart", "Results", "Leaderboard by position", "/admin/results.html", ""],
-      ["grid", "Overview", "Statistics and printable report", "/admin/overview.html", ""],
+      ["grid", "Analytics", "Statistics and printable report", "/admin/overview.html", ""],
       ["pie", "Turnout Program", "Who voted, by program", "/admin/overview.html#turnout", `<b data-live="pct">${fmtPct(O.voted, O.eligible)}</b>`],
     ]],
     ["Ballot", [

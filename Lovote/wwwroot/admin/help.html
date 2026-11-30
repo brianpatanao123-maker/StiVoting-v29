@@ -6,8 +6,8 @@
   <title>Help · STI Voting Admin</title>
   <link rel="icon" href="/img/favicon-64.png">
   <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
-  <script src="/js/loader.js?v=56"></script>
-  <link rel="stylesheet" href="/css/app.css?v=56">
+  <script src="/js/loader.js?v=58"></script>
+  <link rel="stylesheet" href="/css/app.css?v=58">
   <style>
     .help-layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 28px; align-items: start; }
     .help-toc { position: sticky; top: 84px; display: grid; gap: 2px; }
@@ -40,7 +40,7 @@
   </style>
 </head>
 <body>
-<script src="/js/app.js?v=56"></script>
+<script src="/js/app.js?v=58"></script>
 <script>
 // Help topics: [id, icon, title, [[question, answer HTML], …]]
 const HELP = [
@@ -52,7 +52,7 @@ const HELP = [
       <li><b>Settings → Email</b>: set up the Gmail that sends admin codes and invitations.</li>
       <li>Test once: sign in as a voter on another computer and check the ballot with <b>Preview ballot</b>.</li></ol>`],
     ["How do voters vote?", `On any computer on the school network, voters open the server's address (for example <code>http://192.168.1.10:5080</code>), enter their 11-digit Voter ID and their voting code, pick one candidate per position (or abstain), review and submit. They get a vote ticket that shows <b>that</b> they voted, not <b>who</b> they voted for.`],
-    ["How do I open, close or reopen voting?", `On the <b>Homepage</b>, the big button next to the election name opens, closes or reopens voting. You can also do it from <b>Election</b>. If you scheduled the election, it opens and closes on its own at the set times.`],
+    ["How do I open, close or reopen voting?", `On the <b>Dashboard</b>, the big button next to the election name opens, closes or reopens voting. You can also do it from <b>Election</b>. If you scheduled the election, it opens and closes on its own at the set times.`],
   ]],
   ["ballot", "list", "Positions, party-lists and candidates", [
     ["How do I add a party-list logo?", `Go to <b>Positions &amp; candidates → Party-lists</b>, click the <b>⋯</b> button on the party-list, choose <b>Edit party-list</b>, and drag a picture onto <b>Logo</b> (or click it). JPG, PNG or WEBP, up to 3 MB. Click <b>Save</b>.`],
@@ -66,7 +66,7 @@ const HELP = [
   ]],
   ["present", "screen", "Presentation and results", [
     ["How do I show live results on a projector?", `Go to <b>Presentation</b>, choose how it looks, and click <b>Open presentation</b>. To show it on another computer, make a <b>share link</b> there and open it on that computer.`],
-    ["How do I print or download the results?", `<b>Results</b> shows the full count. <b>Overview</b> has a printable report. <b>History and Data</b> lets you download the results of each finished election as a CSV file for Excel.`],
+    ["How do I print or download the results?", `<b>Results</b> shows the full count. <b>Analytics</b> has a printable report. <b>History and Data</b> lets you download the results of each finished election as a CSV file for Excel.`],
   ]],
   ["admins", "shield", "Admins and invitations", [
     ["How do I add another admin?", `Admin accounts are <b>by invitation only</b>. A Head Admin goes to <b>Settings → Admins</b>, types the person's e-mail, chooses <b>Admin</b> or <b>Head Admin</b>, and clicks <b>Send invitation</b>.

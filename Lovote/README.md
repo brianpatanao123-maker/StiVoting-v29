@@ -121,7 +121,7 @@ Admin → **Voters** → **Import Excel**. Accepts **.xls**, **.xlsx** or **.csv
 | Review ballot | `wwwroot/review.html` |
 | Voting receipt | `wwwroot/receipt.html` |
 | Admin sign-in | `wwwroot/admin/login.html` |
-| Overview (turnout by department/program/level, results, print) | `wwwroot/admin/index.html` |
+| Analytics (turnout by department/program/level, results, print) | `wwwroot/admin/overview.html` |
 | Voter register (filters, codes, import, CSV export) | `wwwroot/admin/voters.html` |
 | Party-lists, positions & candidates | `wwwroot/admin/candidates.html` |
 
@@ -179,7 +179,7 @@ Programs and their levels are in `Data/Roster.cs` (`DefaultCourses`); they're co
 ## v22 (November 2026)
 
 - No database changes (new settings use the existing AppSettings table).
-- Admin homepage (/admin/) with Search, Presentation, Election, Overview, Turnout Program and History and Data; the old overview is /admin/overview.html.
+- Admin dashboard (/admin/) with Search, Presentation, Election, Analytics, Turnout Program and History and Data; Analytics is /admin/overview.html.
 - Grouped sidebar (Navigation / Settings), global search (Ctrl+K).
 - Settings → Email Settings (SMTP saved in the app, password encrypted, test e-mail), Security Settings (lockout, idle sign-out, sign out everyone, Google / Microsoft sign-in setup).
 - Google / Microsoft sign-in: OpenID Connect with PKCE; only for e-mails that already have admin access. Redirect URIs are shown in Security Settings.

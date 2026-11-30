@@ -9,7 +9,7 @@
      2. Make sure the app has been started at least once
         (it fills the database with students, programs and positions).
      3. In SSMS: File > Open > this file > Execute (F5).
-     4. Start the server again. Admin > Overview > "Open voting".
+     4. Start the server again. Admin > Dashboard > "Open voting".
 
    Safe to run more than once: positions that already have candidates
    are skipped, and the two demo party-lists are only created once.
@@ -86,7 +86,7 @@ UPDATE dbo.ElectionSettings SET NextId = @next + @added WHERE SettingsId = 1;
 
 COMMIT TRANSACTION;
 
-PRINT CONCAT(N'Added ', @added, N' demo candidates. Start the server, then Admin > Overview > Open voting.');
+PRINT CONCAT(N'Added ', @added, N' demo candidates. Start the server, then Admin > Dashboard > Open voting.');
 
 /* Optional: open voting right away (uncomment the next line)
 UPDATE dbo.ElectionSettings SET VotingStatus = N'Open' WHERE SettingsId = 1;

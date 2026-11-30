@@ -3,19 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Overview · STI Voting Admin</title>
+  <title>Analytics · STI Voting Admin</title>
   <link rel="icon" href="/img/favicon-64.png">
   <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
-  <script src="/js/loader.js?v=56"></script>
-  <link rel="stylesheet" href="/css/app.css?v=56">
+  <script src="/js/loader.js?v=58"></script>
+  <link rel="stylesheet" href="/css/app.css?v=58">
 </head>
 <body>
-<script src="/js/app.js?v=56"></script>
+<script src="/js/app.js?v=58"></script>
 <script>
 let O;
 
 (async function () {
-  if (!(await adminShell("overview", "Overview"))) return;
+  if (!(await adminShell("overview", "Analytics"))) return;
   await load();
   window._timer = refreshTimer("#tick", 30, load);
   if (location.hash === "#turnout") setTimeout(() => $("#turnout")?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth" }), 250);
@@ -53,7 +53,7 @@ function heatColor(r) {
 function render() {
   const e = O.election, notVoted = O.eligible - O.voted;
   // Voting follows the schedule (Settings → Election). From here an admin can only end it early.
-  // Opening and reopening voting is done from the Homepage or Election; here an admin can only end it early.
+  // Opening and reopening voting is done from the Dashboard or Election; here an admin can only end it early.
   const statusBtn = e.status === "Open" ? `<button class="btn btn-danger" onclick="setVoting('close')">${icon("lock")} Close voting</button>` : "";
 
   $("#content").innerHTML = printReport() + `<div class="screen-only">
