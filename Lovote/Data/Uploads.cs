@@ -86,6 +86,14 @@ public static class Check
         return s!;
     }
 
+    /// <summary>Election days: 1 to 31 different dates, in order.</summary>
+    public static List<string> Days(string[]? days)
+    {
+        var list = (days ?? Array.Empty<string>()).Select(d => Date(d, "Election day")).Distinct().OrderBy(d => d, StringComparer.Ordinal).ToList();
+        if (list.Count is < 1 or > 31) throw new ApiError(400, "Choose 1 to 31 election days.");
+        return list;
+    }
+
     public static string Time(string? s, string label)
     {
         if (!TimeSpan.TryParseExact(s, @"hh\:mm", System.Globalization.CultureInfo.InvariantCulture, out _)) throw new ApiError(400, $"{label} must be a time like 08:00.");

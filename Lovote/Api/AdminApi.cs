@@ -8,7 +8,7 @@ namespace StiVoting.Api;
 public record AdminLoginReq(string? Username, string? Password);
 public record StatusReq(string Status);
 public record PasswordReq(string? Current, string? New);
-public record ElectionReq(string? Name, string? SchoolYear, string? Campus, string? Date, string? Opens, string? Closes);
+public record ElectionReq(string? Name, string? SchoolYear, string? Campus, string[]? Days, string? Opens, string? Closes);
 public record VoterReq(string? StudentNo, string? Name, string? Course, int Year, string? Section, string? Code);
 public record PositionReq(string? Name, string? Type, string? Dept, string? Course, int? Year, int? Order, int? Seats);
 public record PartylistReq(string? Name, string? Short, string? Color, string? Motto);
@@ -62,7 +62,7 @@ public static class AdminApi
             if (!Passwords.Verify(req.Password ?? "", council.Read(db => AuthApi.Me(db, user).PasswordHash))) throw new ApiError(400, "Admin password is incorrect.");
             var (keepIds, hadBallots) = s.Read(db =>
             {
-                if (db.Election.Status == "Open") throw new ApiError(423, "Voting is still open. End voting before resetting.");
+                if (db.Election.Status is "Open" or "Scheduled") throw new ApiError(423, "Voting is open or scheduled. Close voting or go back to draft before resetting.");
                 return (req.KeepVoters ? db.Voters.Select(v => v.StudentNo).ToList() : new List<string>(), db.Votes.Count > 0 || db.NextTicket > 1);
             });
             // Keep this election in the history first. If that can't be saved, nothing is deleted.
@@ -75,7 +75,7 @@ public static class AdminApi
             var photos = new List<string>();
             var result = s.Write(db =>
             {
-                if (db.Election.Status == "Open") throw new ApiError(423, "Voting is still open. Close voting before resetting.");
+                if (db.Election.Status is "Open" or "Scheduled") throw new ApiError(423, "Voting is open or scheduled. Close voting or go back to draft before resetting.");
                 int votes = db.Voters.Count(v => v.HasVoted), cands = db.Candidates.Count, parties = db.Partylists.Count, voters = db.Voters.Count;
                 photos.AddRange(db.Candidates.Select(c => c.Photo).Concat(db.Partylists.Select(p => p.Logo)).Where(p => !string.IsNullOrEmpty(p))!);
                 db.Votes.Clear();
@@ -175,7 +175,8 @@ public static class AdminApi
         g.MapPost("/election/unschedule", (Store s) => s.Write(db =>
         {
             if (db.Election.Status != "Scheduled") throw new ApiError(400, "Only a scheduled election can go back to draft.");
-            db.Election.Status = "Draft";
+            // Between two election days: ballots were already cast, so it goes to Closed instead.
+            db.Election.Status = db.Votes.Count > 0 ? "Closed" : "Draft";
             return db.Election;
         }));
         g.MapPost("/election/open", (Store s, Schedule sched, ClaimsPrincipal user) =>
@@ -196,21 +197,21 @@ public static class AdminApi
             var name = Check.Text(req.Name, "Election name", 200);
             var sy = Check.Text(req.SchoolYear, "School year", 50);
             var campus = Check.Text(req.Campus, "Campus", 100);
-            var date = Check.Date(req.Date, "Election day");
+            var days = Check.Days(req.Days);
             var opens = Check.Time(req.Opens, "Voting opens");
             var closes = Check.Time(req.Closes, "Voting closes");
             if (string.CompareOrdinal(closes, opens) <= 0) throw new ApiError(400, "Voting must close after it opens.");
             return s.Write(db =>
             {
                 var e = db.Election;
-                if (e.Status == "Open" && (date != e.Date || opens != e.Opens))
+                if (e.Status == "Open" && (!days.SequenceEqual(e.Days) || opens != e.Opens))
                     throw new ApiError(423, "Voting is open, so only the closing time can change.");
                 if (e.Status == "Open")
                 {
-                    var newClose = Schedule.Window(new Election { Date = date, Opens = opens, Closes = closes }).closes;
+                    var newClose = Schedule.Window(new Election { Days = days, Opens = opens, Closes = closes }).closes;
                     if (newClose <= DateTime.Now) throw new ApiError(400, "Pick a closing time later than now, or use End voting now.");
                 }
-                e.Name = name; e.SchoolYear = sy; e.Campus = campus; e.Date = date; e.Opens = opens; e.Closes = closes;
+                e.Name = name; e.SchoolYear = sy; e.Campus = campus; Schedule.SetDays(db, days); e.Opens = opens; e.Closes = closes;
                 return e;
             });
         });

@@ -43,8 +43,6 @@ ICONS.mail = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
 ICONS.clock = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v4h4"/><path d="M12 7v5l3 2"/></svg>';
 ICONS.calendar = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16" rx="2"/><path d="M3 9.5h18M8 3v3M16 3v3M8 14h3"/></svg>';
 ICONS.palette = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.7-.9 1.4-1.9-.4-1.2.4-2.1 1.6-2.1H17a4 4 0 0 0 4-4c0-5.5-4-10-9-10z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10" cy="7" r="1.2"/><circle cx="15" cy="7.5" r="1.2"/></svg>';
-ICONS.elections = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="m9 12 2 2 4-4"/></svg>';
-ICONS.building = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/><path d="M9 9v.01M9 12v.01M9 15v.01M9 18v.01"/></svg>';
 ICONS.down = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
 ICONS.pie = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12A9 9 0 1 1 12 3"/><path d="M12 3a9 9 0 0 1 9 9h-9z"/></svg>';
 ICONS.chart = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>';
@@ -174,6 +172,29 @@ function fmtDate(d) {
   const dt = new Date(d.length <= 10 ? d + "T00:00:00" : d);
   return dt.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
 }
+// Election days: "29 October 2026", "29 October 2026 – 31 October 2026" when in a row, or a list.
+const daysOf = (e) => (e.days?.length ? e.days : [e.date]);
+function fmtDays(e) {
+  const d = daysOf(e), row = d.length > 2 && Date.parse(d.at(-1)) - Date.parse(d[0]) === (d.length - 1) * 864e5;
+  return row ? `${fmtDate(d[0])} – ${fmtDate(d.at(-1))}` : d.map(fmtDate).join(", ");
+}
+// A field for one or more election days: pick a date, "Add day", repeat.
+const daysField = (id, off) => `<div class="field span-2"><label for="${id}">Election days</label>
+  <div class="row"><input class="input" type="date" id="${id}" ${off ? "disabled" : ""}><button class="btn btn-ghost" type="button" id="${id}-add" ${off ? "disabled" : ""}>${icon("plus")} Add day</button></div>
+  <div class="row wrap" id="${id}-list"></div><span class="hint">Add as many days as you need. Voting opens and closes at the same hours on each day.</span></div>`;
+// Returns a function that gives the chosen days (a date picked but not yet added counts too).
+function bindDays(id, start, off) {
+  let days = [...start];
+  const inp = $("#" + id), list = $(`#${id}-list`);
+  const draw = () => {
+    list.innerHTML = days.map((d) => `<span class="pill pill-blue">${esc(fmtDate(d))}${off ? "" : `<button class="icon-btn day-x" type="button" data-day="${d}" aria-label="Remove ${esc(fmtDate(d))}">${icon("close")}</button>`}</span>`).join("");
+    $$("[data-day]", list).forEach((b) => (b.onclick = () => { days = days.filter((d) => d !== b.dataset.day); draw(); }));
+  };
+  const add = () => { if (inp.value && !days.includes(inp.value)) days = [...days, inp.value].sort(); inp.value = ""; draw(); };
+  $(`#${id}-add`).onclick = () => (inp.value ? add() : toast("Pick a date first.", "error"));
+  draw();
+  return () => { add(); return days; };
+}
 function fmtDateTime(d) {
   if (!d) return "";
   return new Date(d).toLocaleString(undefined, { day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit" });
@@ -215,7 +236,7 @@ function openModal({ title, body, foot, onMount, wide }) {
     bd.classList.add("closing");
     setTimeout(() => bd.remove(), 160);
   };
-  const onKey = (e) => { if (e.key === "Escape") close(); };
+  const onKey = (e) => { if (e.key === "Escape" && $$(".modal-backdrop:not(.closing)").at(-1) === bd) close(); };   // only the top window
   bd.addEventListener("click", (e) => { if (e.target === bd || e.target.closest("[data-close]")) close(); });
   document.addEventListener("keydown", onKey);
   document.body.appendChild(bd);
@@ -307,17 +328,23 @@ function stepper(active) {
 }
 
 // ------------ Admin shell ------------
-// Admin menu: key, link, icon, name in the menu, name in search and the top bar (if different).
+// Admin menu: key, link, icon, label, and for a dropdown the links inside it.
+// "elections" is where the elections go.
 const ADMIN_NAV = [
   ["Main", [
     ["home", "/admin/", "home", "Dashboard"],
-    ["presentation", "/admin/settings.html#presentation", "screen", "Presentation"],
-    ["clubs", "/admin/organizations.html", "elections", "Elections", "Organizations"],
+    ["addgroup", "", "plus", "Add Election", [
+      ["add", "/admin/add-election.html", "plus", "Add Election"],
+      ["clubs", "/admin/organizations.html", "flag", "Organization"],
+    ]],
+    ["elections"],
   ]],
   ["Academic", [
-    ["data", "/admin/settings.html#data", "calendar", "Terms", "History and data"],
-    ["programs", "", "building", "Programs & Careers"],   // no page yet
-    ["voters", "/admin/voters.html", "users", "Students", "Voters"],
+    ["voters", "/admin/voters.html", "users", "Student Voters"],
+    ["overgroup", "", "chart", "Overview Result", [
+      ["results", "/admin/results.html", "chart", "Result"],
+      ["data", "/admin/settings.html#data", "clock", "History and Data"],
+    ]],
   ]],
   ["System", [
     ["settings", "/admin/settings.html#appearance", "gear", "Settings"], ["help", "/admin/help.html", "help", "Help"],
@@ -325,12 +352,12 @@ const ADMIN_NAV = [
 ];
 // The links inside each election in the menu.
 const ELECTION_NAV = [
-  ["overview", "/admin/overview.html", "chart", "Manage", "Analytics"],
-  ["partylists", "/admin/candidates.html#partylists", "flag", "Party lists"],
-  ["ballot", "/admin/candidates.html#positions", "list", "Ballot", "Positions and Candidates"],
-  ["results", "/admin/results.html", "pie", "Results"],
-  ["election", "/admin/settings.html#election", "gear", "Settings", "Election settings"],
+  ["election", "/admin/settings.html#election", "calendar", "Election"],
+  ["ballot", "/admin/candidates.html", "list", "Positions and Candidates"],
+  ["overview", "/admin/overview.html", "grid", "Analytics"],
+  ["presentation", "/admin/settings.html#presentation", "screen", "Presentation"],
 ];
+const OF_ELECTION = [...ELECTION_NAV.map(([k]) => k), "voters", "results", "data"];   // pages that show the open election
 // The kinds of settings sit as buttons in the top bar of every admin page.
 const SETTINGS_TABS = [
   ["email", "/admin/settings.html#email", "mail", "Email", "Email Settings"],
@@ -340,24 +367,28 @@ const SETTINGS_TABS = [
   ["about", "/admin/settings.html#about", "info", "About", "About LoVote"],
 ];
 const HEAD_ONLY = ["email", "security"];   // settings sections only Head Admins see
-const NAV_PAGES = [...ADMIN_NAV.flatMap(([, items]) => items), ...ELECTION_NAV].map(([k, href, ic, name, label]) => ({ k, href, ic, label: label || name }));
+const NAV_PAGES = [...ADMIN_NAV.flatMap(([, items]) => items.flatMap((it) => it[4] || (it[1] ? [it] : []))), ...ELECTION_NAV].map(([k, href, ic, label]) => ({ k, href, ic, label }));
 const ADMIN_LABEL = Object.fromEntries([...NAV_PAGES.map((p) => [p.k, p.label]), ...SETTINGS_TABS.map(([k, , , , l]) => [k, l]), ["profile", "My profile"]]);
 
 // Every election in the menu, each opening to its own links. The one being shown starts open.
 const NAV_STATUS = { Open: ["live", "LIVE"], Scheduled: ["soon", "UPCOMING"], Closed: ["ended", "ENDED"] };
 let navKey = "";
+const navSubs = (items) => items.map(([k, href, ic, label]) => `<a class="sb-sub" href="${href}" data-k="${k}">${icon(ic)}<span>${label}</span></a>`).join("");
+function navToggle(g) {
+  const b = $("button", g);
+  b.onclick = () => b.setAttribute("aria-expanded", String(g.classList.toggle("open")));
+}
 function drawElections(list) {
   const box = $(".sb-elections"), was = Object.fromEntries($$(".sb-grp", box).map((g) => [g.dataset.id, g.classList.contains("open")]));
   box.innerHTML = list.map((o) => {
     const here = String(o.id) === ORG, open = was[o.id] ?? here, [cls, badge] = NAV_STATUS[o.election.status] || ["setup", "SETUP"];
     return `<div class="sb-grp ${cls}${open ? " open" : ""}${here ? " here" : ""}" data-id="${o.id}">
-      <button type="button" aria-expanded="${open}" aria-controls="sbg-${o.id}" title="${esc(o.name)} - ${esc(o.election.name)}"><span class="dot"></span><span class="nm">${esc(o.name)}</span><span class="badge">${badge}</span>${icon("down")}</button>
-      <div class="sb-tree" id="sbg-${o.id}"><div>${ELECTION_NAV.map(([k, href, ic, label]) => `<a class="sb-sub" href="${href}" data-k="${k}">${icon(ic)}<span>${label}</span></a>`).join("")}</div></div>
+      <button type="button" aria-expanded="${open}" aria-controls="sbg-${o.id}" title="${esc(o.name)} - ${esc(o.election.name)}"><span class="dot"></span><span class="nm">${o.id ? esc(o.name) : "Student Elections"}</span><span class="badge">${badge}</span>${icon("down")}</button>
+      <div class="sb-tree" id="sbg-${o.id}"><div>${navSubs(ELECTION_NAV)}</div></div>
     </div>`;
   }).join("");
   $$(".sb-grp", box).forEach((g) => {
-    const b = $("button", g);
-    b.onclick = () => b.setAttribute("aria-expanded", String(g.classList.toggle("open")));
+    navToggle(g);
     $$("a", g).forEach((a) => a.addEventListener("click", (ev) => {
       $(".admin").classList.remove("open");
       if (g.dataset.id !== ORG) { ev.preventDefault(); openElection(g.dataset.id, a.getAttribute("href")); }
@@ -367,18 +398,18 @@ function drawElections(list) {
 }
 function setNavActive(key) {
   navKey = key;
-  const inSettings = SETTINGS_TABS.some(([k]) => k === key), sub = ELECTION_NAV.find(([k]) => k === key);
   const mark = (a, on) => {
     a.classList.toggle("active", on);
     if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   };
   $$(".set-tabs a").forEach((a) => mark(a, a.dataset.k === key));
   $$(".sidebar a.sb-it, .sidebar .me-link, .top-me").forEach((a) =>
-    mark(a, (a.dataset.k || (a.classList.contains("top-me") ? "profile" : "")) === (inSettings ? "settings" : key)));
-  $$(".sb-grp").forEach((g) => $$("a", g).forEach((a) => mark(a, g.classList.contains("here") && a.dataset.k === key)));
-  if (sub) $(".sidebar a[data-k=clubs]")?.classList.add("active");
+    mark(a, (a.dataset.k || (a.classList.contains("top-me") ? "profile" : "")) === (SETTINGS_TABS.some(([t]) => t === key) ? "settings" : key)));
+  $$(".sb-grp").forEach((g) => $$("a", g).forEach((a) => mark(a, (g.classList.contains("here") || g.classList.contains("sb-fold")) && a.dataset.k === key)));
+  // The dropdown with the current page opens by itself.
+  $$(".sb-fold").forEach((g) => { if ($("a.active", g)) { g.classList.add("open"); $("button", g).setAttribute("aria-expanded", "true"); } });
   const c = $(".crumbs b"), here = $(".sb-grp.here .nm");
-  if (c && sub && here) c.textContent = `${here.textContent} / ${sub[3]}`;
+  if (c && here && OF_ELECTION.includes(key)) c.textContent = `${here.textContent} / ${ADMIN_LABEL[key]}`;
   else if (c && ADMIN_LABEL[key]) c.textContent = ADMIN_LABEL[key];
 }
 
@@ -409,10 +440,11 @@ async function adminShell(active, crumb) {
   shell.innerHTML = `
     <aside class="sidebar sb2" aria-label="Admin navigation">
       <a class="brand" href="/admin/">${brand("Election Administration")}</a>
-      <nav class="sb-nav">${ADMIN_NAV.map(([group, items]) => `<div class="nav-group">${group}</div>` + items.map(([k, href, ic, label]) =>
-        (href ? `<a class="sb-it" href="${href}" data-k="${k}">${icon(ic)}<span>${label}</span>${k === "settings" && me.pendingAdmins ? `<span class="nav-badge" title="Admin requests waiting">${me.pendingAdmins}</span>` : ""}</a>`
-          : `<span class="sb-it sb-off" aria-disabled="true" title="Not available yet">${icon(ic)}<span>${esc(label)}</span><span class="sb-tag">SOON</span></span>`)
-        + (k === "clubs" ? '<div class="sb-elections"></div>' : "")).join("")).join("")}</nav>
+      <nav class="sb-nav">${ADMIN_NAV.map(([group, items]) => `<div class="nav-group">${group}</div>` + items.map(([k, href, ic, label, subs]) =>
+        k === "elections" ? '<div class="sb-elections"></div>'
+        : subs ? `<div class="sb-grp sb-fold"><button type="button" aria-expanded="false" aria-controls="sbf-${k}">${icon(ic)}<span class="nm">${label}</span>${icon("down")}</button>
+            <div class="sb-tree" id="sbf-${k}"><div>${navSubs(subs.filter(([s]) => s !== "add" || me.isOwner))}</div></div></div>`
+        : `<a class="sb-it" href="${href}" data-k="${k}">${icon(ic)}<span>${label}</span>${k === "settings" && me.pendingAdmins ? `<span class="nav-badge" title="Admin requests waiting">${me.pendingAdmins}</span>` : ""}</a>`).join("")).join("")}</nav>
       <div class="side-foot">
         <a class="me-link" href="/admin/profile.html" data-k="profile" title="My profile">${meAvatar(me, "avatar-sm")}<span><b>${esc(me.name)}</b><small>${me.isOwner ? "Head Admin" : "Administrator"} · My profile</small></span></a>
         <button onclick="logout('/admin/login.html')">${icon("logout")} Sign out of admin</button>
@@ -438,11 +470,12 @@ async function adminShell(active, crumb) {
     obs.disconnect(); main.classList.add("content-in");
     setTimeout(() => main.classList.remove("content-in"), 900);
   }).observe(main, { childList: true });
+  $$(".sb-fold", shell).forEach(navToggle);
   navKey = active;
   drawElections(me.elections || []);
   $(".menu-btn", shell).onclick = () => shell.classList.add("open");
   $(".scrim", shell).onclick = () => shell.classList.remove("open");
-  $$(".sidebar a.sb-it", shell).forEach((a) => a.addEventListener("click", () => shell.classList.remove("open")));
+  $$(".sidebar a.sb-it, .sb-fold a", shell).forEach((a) => a.addEventListener("click", () => shell.classList.remove("open")));
   if (cached) {
     try { me = await fresh; }
     catch { try { sessionStorage.removeItem("sti-me"); } catch {} location.href = "/admin/login.html"; return null; }
@@ -459,7 +492,7 @@ async function adminShell(active, crumb) {
 // SEARCH — Ctrl+K (or the search box) from any admin page.
 // =============================================================
 const SEARCH_PAGES = [...NAV_PAGES,
-  ...SETTINGS_TABS.map(([k, href, ic, , label]) => ({ k, href, ic, label })), { k: "profile", href: "/admin/profile.html", ic: "user", label: "My profile" }].filter((p) => p.k !== "settings" && p.href);
+  ...SETTINGS_TABS.map(([k, href, ic, , label]) => ({ k, href, ic, label })), { k: "profile", href: "/admin/profile.html", ic: "user", label: "My profile" }].filter((p) => p.k !== "settings");
 function openSearch(initial = "") {
   if ($(".search-modal")) return;
   let seq = 0, items = [], sel = 0;

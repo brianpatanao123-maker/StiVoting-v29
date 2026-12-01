@@ -6,11 +6,11 @@
   <title>Settings · STI Voting Admin</title>
   <link rel="icon" href="/img/favicon-64.png">
   <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
-  <script src="/js/loader.js?v=60"></script>
-  <link rel="stylesheet" href="/css/app.css?v=60">
+  <script src="/js/loader.js?v=67"></script>
+  <link rel="stylesheet" href="/css/app.css?v=67">
 </head>
 <body>
-<script src="/js/app.js?v=60"></script>
+<script src="/js/app.js?v=67"></script>
 <script>
 let ME, E, S;
 const SECTIONS = {
@@ -95,7 +95,7 @@ RENDER.election = () => {
   const st = E.status, i = STEPS.indexOf(st), locked = false, openNow = st === "Open";
   const explain = {
     Draft: "You're preparing the ballot. When positions, candidates and voters are ready, schedule voting.",
-    Scheduled: `Voting opens by itself on ${fmtDate(E.date)} at ${fmtTime(E.opens)} and closes at ${fmtTime(E.closes)}. You can also open it now.`,
+    Scheduled: `Voting opens by itself on ${fmtDays(E)} at ${fmtTime(E.opens)} and closes at ${fmtTime(E.closes)}. You can also open it now.`,
     Open: "Voting is open. Students can sign in and submit their ballots.",
     Closed: "Voting is closed. You can reopen it, or reset in History & data to start the next election (the results are saved to the history first).",
   }[st];
@@ -110,12 +110,12 @@ RENDER.election = () => {
       </div>
     </section>
     <section class="card">
-      <div class="card-head"><h3>Election details</h3>${locked ? '<span class="pill">Finished</span>' : ""}${ME.isOwner ? `<a class="btn btn-ghost btn-sm" href="/admin/organizations.html?add=1">${icon("plus")} Add election</a>` : ""}</div>
+      <div class="card-head"><h3>Election details</h3>${locked ? '<span class="pill">Finished</span>' : ""}</div>
       <form class="card-body form-grid" id="ef" novalidate>
         <div class="field span-2"><label for="f-name">Election name</label><input class="input" id="f-name" name="name" maxlength="200" value="${esc(E.name)}" required ${locked ? "disabled" : ""}></div>
         <div class="field"><label for="f-sy">School year</label><input class="input" id="f-sy" name="schoolYear" maxlength="50" value="${esc(E.schoolYear)}" required ${locked ? "disabled" : ""}></div>
         <div class="field"><label for="f-campus">Campus</label><input class="input" id="f-campus" name="campus" maxlength="100" value="${esc(E.campus)}" required ${locked ? "disabled" : ""}></div>
-        <div class="field span-2"><label for="f-date">Election day</label><input class="input" type="date" id="f-date" name="date" value="${esc(E.date)}" required ${locked || openNow ? "disabled" : ""}></div>
+        ${daysField("f-date", locked || openNow)}
         <div class="field"><label for="f-open">Voting opens</label><input class="input" type="time" id="f-open" name="opens" value="${esc(E.opens)}" required ${locked || openNow ? "disabled" : ""}></div>
         <div class="field"><label for="f-close">Voting closes</label><input class="input" type="time" id="f-close" name="closes" value="${esc(E.closes)}" required ${locked ? "disabled" : ""}><span class="hint">${openNow ? "You can still move the closing time later." : "Uses this laptop's clock."}</span></div>
         ${locked ? "" : `<div class="span-2"><button class="btn btn-primary" id="saveE">Save details</button></div>`}
@@ -123,23 +123,24 @@ RENDER.election = () => {
     </section>`;
 };
 WIRE.election = () => {
+  const days = bindDays("f-date", daysOf(E), E.status === "Open");
   $("#saveE")?.addEventListener("click", async (ev) => {
     ev.preventDefault();
-    const f = { name: $("#f-name").value.trim(), schoolYear: $("#f-sy").value.trim(), campus: $("#f-campus").value.trim(), date: $("#f-date").value, opens: $("#f-open").value, closes: $("#f-close").value };
+    const f = { name: $("#f-name").value.trim(), schoolYear: $("#f-sy").value.trim(), campus: $("#f-campus").value.trim(), days: days(), opens: $("#f-open").value, closes: $("#f-close").value };
     if (!f.name || !f.schoolYear || !f.campus) return toast("Fill in the name, school year and campus.", "error");
-    if (!f.date || !f.opens || !f.closes) return toast("Set the election day and voting hours.", "error");
+    if (!f.days.length || !f.opens || !f.closes) return toast("Set the election days and voting hours.", "error");
     if (f.closes <= f.opens) return toast("Voting must close after it opens.", "error");
     const done = busy(ev.currentTarget, "Saving");
     try { E = await api("/api/admin/election", { method: "PUT", body: f }); toast("Election details saved.", "ok"); showSection("election"); }
     catch (err) { toast(err.message, "error"); done(); }
   });
   $("#schedule")?.addEventListener("click", async () => {
-    if (!(await confirmModal("Schedule voting?", `Voting will open by itself on <b>${esc(fmtDate(E.date))}</b> at <b>${esc(fmtTime(E.opens))}</b> and close at <b>${esc(fmtTime(E.closes))}</b>. The ballot is locked from now on; you can go back to draft before voting opens.`, "Schedule voting"))) return;
+    if (!(await confirmModal("Schedule voting?", `Voting will open by itself on <b>${esc(fmtDays(E))}</b> at <b>${esc(fmtTime(E.opens))}</b> and close at <b>${esc(fmtTime(E.closes))}</b>. The ballot is locked from now on; you can go back to draft before voting opens.`, "Schedule voting"))) return;
     try { E = await api("/api/admin/election/schedule", { method: "POST" }); toast(E.status === "Open" ? "Voting is open now." : "Voting is scheduled.", "ok"); showSection("election"); }
     catch (e) { toast(e.message, "error"); }
   });
   $("#unschedule")?.addEventListener("click", async () => {
-    try { E = await api("/api/admin/election/unschedule", { method: "POST" }); toast("Back to draft. You can edit the ballot again.", "ok"); showSection("election"); }
+    try { E = await api("/api/admin/election/unschedule", { method: "POST" }); toast(E.status === "Draft" ? "Back to draft. You can edit the ballot again." : "Voting is closed. The ballots already cast are kept.", "ok"); showSection("election"); }
     catch (e) { toast(e.message, "error"); }
   });
   $("#endNow")?.addEventListener("click", async () => {

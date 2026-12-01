@@ -6,18 +6,17 @@
   <title>Organizations · STI Voting Admin</title>
   <link rel="icon" href="/img/favicon-64.png">
   <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
-  <script src="/js/loader.js?v=60"></script>
-  <link rel="stylesheet" href="/css/app.css?v=60">
+  <script src="/js/loader.js?v=67"></script>
+  <link rel="stylesheet" href="/css/app.css?v=67">
 </head>
 <body>
-<script src="/js/app.js?v=60"></script>
+<script src="/js/app.js?v=67"></script>
 <script>
 let ME, LIST = [], LINKS = [];
 (async function () {
   ME = await adminShell("clubs", "Organizations");
   if (!ME) return;
   await load();
-  if (new URLSearchParams(location.search).get("add") && ME.isOwner) addClub();
 })();
 
 async function load() {
@@ -26,22 +25,25 @@ async function load() {
   $("#content").innerHTML = `
     <div class="page-head">
       <div class="grow"><h1>Organizations</h1><p class="muted">Every election in the system. Each has its own voters, positions, candidates, codes and results.</p></div>
-      ${ME.isOwner ? `<button class="btn btn-primary" onclick="addClub()">${icon("plus")} Add election</button>` : ""}
     </div>
     <div class="org-grid">${LIST.map((o) => {
       const now = String(o.id) === ORG;
       return `<section class="card${now ? " now" : ""}">
         <div class="row between"><h3>${esc(o.name)}</h3>${statusPill(o.election.status)}</div>
-        <div><b>${esc(o.election.name)}</b><p class="small muted">${esc(o.election.schoolYear)} · ${esc(fmtDate(o.election.date))} · ${esc(fmtTime(o.election.opens))} – ${esc(fmtTime(o.election.closes))}</p></div>
+        <div><b>${esc(o.election.name)}</b><p class="small muted">${esc(o.election.schoolYear)} · ${esc(fmtDays(o.election))} · ${esc(fmtTime(o.election.opens))} – ${esc(fmtTime(o.election.closes))}</p></div>
         ${o.details ? `<p class="small">${esc(o.details)}</p>` : ""}
         <p class="small muted">${fmtNum(o.positions)} positions · ${fmtNum(o.candidates)} candidates · ${fmtNum(o.voted)} of ${fmtNum(o.voters)} voted</p>
         <div><small class="muted">Party-lists</small><div class="org-parties">${o.partylists.map((p) => `<span title="${p.members} candidates">${partyTag(p)}</span>`).join("") || '<span class="small muted">None yet</span>'}</div></div>
-        <div class="small"><span class="muted">Voters open:</span> ${LINKS.map((l) => `<div class="mono">${esc(l)}${o.id ? "?e=" + o.id : ""}</div>`).join("") || '<span class="muted">no network connected</span>'}</div>
+        <div class="small"><span class="muted">Voters open:</span> ${LINKS.map((l) => { const u = esc(l) + (o.id ? "?e=" + o.id : ""); return `<div class="row" style="gap:4px"><span class="mono">${u}</span><button class="icon-btn" style="width:30px;height:30px" type="button" data-copy="${u}" title="Copy link" aria-label="Copy ${u}">${icon("copy")}</button></div>`; }).join("") || '<span class="muted">no network connected</span>'}</div>
         <div class="row wrap foot">${now ? '<span class="pill pill-blue">You are here</span>' : ME.isOwner ? `<button class="btn btn-primary btn-sm" data-open="${o.id}">Open</button>` : ""}
           ${ME.isOwner && o.id ? `<button class="btn btn-ghost btn-sm" data-del="${o.id}">Delete</button>` : ""}</div>
       </section>`;
     }).join("")}</div>`;
   $$("[data-open]").forEach((b) => (b.onclick = () => openElection(b.dataset.open)));
+  $$("[data-copy]").forEach((b) => (b.onclick = async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copy); toast("Link copied.", "ok"); }
+    catch { toast("Select the link and copy it.", "error"); }   // the browser only allows copying on localhost or https
+  }));
   $$("[data-del]").forEach((b) => (b.onclick = () => delClub(LIST.find((o) => String(o.id) === b.dataset.del))));
 }
 
@@ -63,38 +65,6 @@ function delClub(o) {
           close(); toast(`${o.name} deleted.`, "ok"); load();
         } catch (e) { done(); toast(e.message, "error"); }
       };
-    },
-  });
-}
-
-function addClub() {
-  const e = ME.election;
-  openModal({
-    title: "Add an election", wide: true,
-    body: `<form id="f" class="form-grid" novalidate>
-      <div class="field"><label for="o-name">Organization</label><input class="input" id="o-name" name="name" maxlength="60" placeholder="e.g. IT Society" autocomplete="off"></div>
-      <div class="field"><label for="o-el">Election name</label><input class="input" id="o-el" name="election" maxlength="200" placeholder="e.g. IT Society Election 2026" autocomplete="off"></div>
-      <div class="field span-2"><label for="o-det">Details</label><textarea class="input" id="o-det" name="details" rows="2" maxlength="500" placeholder="What this election is for (optional)"></textarea></div>
-      <div class="field"><label for="o-sy">School year</label><input class="input" id="o-sy" name="schoolYear" maxlength="50" value="${esc(e.schoolYear)}"></div>
-      <div class="field"><label for="o-ca">Campus</label><input class="input" id="o-ca" name="campus" maxlength="100" value="${esc(e.campus)}"></div>
-      <div class="field span-2"><label for="o-date">Election day</label><input class="input" type="date" id="o-date" name="date"></div>
-      <div class="field"><label for="o-open">Voting opens</label><input class="input" type="time" id="o-open" name="opens" value="${esc(e.opens)}"></div>
-      <div class="field"><label for="o-close">Voting closes</label><input class="input" type="time" id="o-close" name="closes" value="${esc(e.closes)}"></div>
-      <div class="field span-2"><label for="o-pl">Party-lists</label><textarea class="input" id="o-pl" name="partylists" rows="4" placeholder="One per line (optional)"></textarea><span class="hint">You can add logos, colors and more party-lists later.</span></div>
-    </form>`,
-    foot: `<button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary" id="save">Add election</button>`,
-    onMount: (el, close) => {
-      const f = $("#f", el), btn = $("#save", el);
-      btn.onclick = async () => {
-        const v = formData(f);
-        v.partylists = v.partylists.split("\n").map((x) => x.trim()).filter(Boolean);
-        if (!v.name || !v.election || !v.schoolYear || !v.campus) return toast("Fill in the organization, election name, school year and campus.", "error");
-        if (!v.date || !v.opens || !v.closes) return toast("Set the election day and voting hours.", "error");
-        const done = busy(btn, "Adding");
-        try { const r = await api("/api/admin/clubs/", { body: v }); close(); toast(`${r.name} added.`, "ok"); load(); }
-        catch (x) { done(); toast(x.message, "error"); }
-      };
-      f.onsubmit = (ev) => { ev.preventDefault(); if (!btn.disabled) btn.click(); };
     },
   });
 }

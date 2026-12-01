@@ -52,7 +52,7 @@ public class History
         var turnout = db.Voters.GroupBy(v => (v.Dept, v.Course, v.Year, v.Section))
             .Select(g => new TurnoutRow(g.Key.Dept, g.Key.Course, g.Key.Year, g.Key.Section, g.Count(), g.Count(v => v.HasVoted))).ToList();
         var e = db.Election;
-        var copy = new Election { Name = e.Name, SchoolYear = e.SchoolYear, Campus = e.Campus, Date = e.Date, Opens = e.Opens, Closes = e.Closes, Status = e.Status, RunId = e.RunId, CreatedAt = e.CreatedAt, ClosedAt = e.ClosedAt };
+        var copy = new Election { Name = e.Name, SchoolYear = e.SchoolYear, Campus = e.Campus, Date = e.Date, Days = e.Days, Opens = e.Opens, Closes = e.Closes, Status = e.Status, RunId = e.RunId, CreatedAt = e.CreatedAt, ClosedAt = e.ClosedAt };
         return new Snapshot(copy, db.Voters.Count, db.Voters.Count(v => v.HasVoted) + db.RemovedVoted.Count, results, parties, turnout);
     }
 

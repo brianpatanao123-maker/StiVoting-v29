@@ -315,6 +315,7 @@ public class Store
                 ApprovedBy = StrN(r, 8), ApprovedAt = Utc(r.GetValue(9)), LastLoginAt = Utc(r.GetValue(10)),
             }));
         Query(conn, $"SELECT SettingKey, SettingValue FROM {_s}.AppSettings", r => db.Settings[Str(r, 0)] = Str(r, 1));
+        db.Election.Days = (db.Settings.GetValueOrDefault(Schedule.DaysKey) ?? db.Election.Date).Split(',').ToList();
         return (db, true);
     }
 

@@ -3,7 +3,7 @@ using StiVoting.Data;
 
 namespace StiVoting.Api;
 
-public record ClubReq(string? Name, string? Details, string? Election, string? SchoolYear, string? Campus, string? Date, string? Opens, string? Closes, string[]? Partylists);
+public record ClubReq(string? Name, string? Details, string? Election, string? SchoolYear, string? Campus, string[]? Days, string? Opens, string? Closes, string[]? Partylists);
 public record ClubDeleteReq(string? Name);
 
 /// <summary>Organizations page: every election in the system with its party-lists; adding and deleting one.</summary>
@@ -21,7 +21,7 @@ public static class ClubsApi
             items = all.All.Select(o => o.Store.Read(db => new
             {
                 o.Id, o.Name, o.Details, voters = db.Voters.Count, voted = db.Voters.Count(v => v.HasVoted),
-                election = new { db.Election.Name, db.Election.SchoolYear, db.Election.Date, db.Election.Opens, db.Election.Closes, db.Election.Status },
+                election = new { db.Election.Name, db.Election.SchoolYear, db.Election.Date, db.Election.Days, db.Election.Opens, db.Election.Closes, db.Election.Status },
                 positions = db.Positions.Count, candidates = db.Candidates.Count,
                 partylists = db.Partylists.Select(p => new { p.Name, p.Color, p.Logo, members = db.Candidates.Count(c => c.PartylistId == p.Id) }).ToList(),
             })).ToList(),
@@ -37,7 +37,7 @@ public static class ClubsApi
             e.Name = Check.Text(r.Election, "Election name", 200);
             e.SchoolYear = Check.Text(r.SchoolYear, "School year", 50);
             e.Campus = Check.Text(r.Campus, "Campus", 100);
-            e.Date = Check.Date(r.Date, "Election day");
+            Schedule.SetDays(first, Check.Days(r.Days));
             e.Opens = Check.Time(r.Opens, "Voting opens");
             e.Closes = Check.Time(r.Closes, "Voting closes");
             if (string.CompareOrdinal(e.Closes, e.Opens) <= 0) throw new ApiError(400, "Voting must close after it opens.");

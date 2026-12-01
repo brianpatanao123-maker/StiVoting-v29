@@ -18,7 +18,7 @@ public static class VoterApi
         // Public election header info (used on sign-in pages).
         app.MapGet("/api/public/election", (Store s, Schedule sched) => { sched.Tick(); return s.Read(db => new
         {
-            db.Election.Name, db.Election.SchoolYear, db.Election.Campus, db.Election.Date,
+            db.Election.Name, db.Election.SchoolYear, db.Election.Campus, db.Election.Date, db.Election.Days,
             db.Election.Opens, db.Election.Closes, db.Election.Status
         }); });
 

@@ -13,10 +13,28 @@ public class Schedule
     readonly History _history;
     public Schedule(Store store, History history) { _store = store; _history = history; }
 
-    public static (DateTime opens, DateTime closes) Window(Election e)
+    public const string DaysKey = "election.days";
+
+    /// <summary>Sets the election days (sorted, at least one). More than one is kept in AppSettings, so the tables stay the same.</summary>
+    public static void SetDays(Db db, List<string> days)
     {
-        var d = DateTime.ParseExact(e.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture);
-        return (d + TimeSpan.Parse(e.Opens, CultureInfo.InvariantCulture), d + TimeSpan.Parse(e.Closes, CultureInfo.InvariantCulture));
+        db.Election.Date = days[0];
+        db.Election.Days = days;
+        if (days.Count > 1) db.Settings[DaysKey] = string.Join(",", days); else db.Settings.Remove(DaysKey);
+    }
+
+    /// <summary>The voting hours of today or the next election day; of the last day once all have passed.</summary>
+    public static (DateTime opens, DateTime closes) Window(Election e) => Window(e, DateTime.Now);
+    public static (DateTime opens, DateTime closes) Window(Election e, DateTime now)
+    {
+        (DateTime opens, DateTime closes) w = default;
+        foreach (var day in e.Days.Count > 0 ? e.Days : new List<string> { e.Date })
+        {
+            var d = DateTime.ParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+            w = (d + TimeSpan.Parse(e.Opens, CultureInfo.InvariantCulture), d + TimeSpan.Parse(e.Closes, CultureInfo.InvariantCulture));
+            if (w.closes > now) break;
+        }
+        return w;
     }
 
     /// <summary>Moves the status forward if its time has come. Safe to call often (from requests too).</summary>
@@ -26,8 +44,8 @@ public class Schedule
     {
         // Only voting that was opened by the schedule closes by itself. Voting opened with the
         // "Open voting" button stays open until an admin closes it.
-        var (status, closed) = _store.Read(db => (db.Election.Status,
-            db.Election.Status == "Open" && db.Settings.ContainsKey(AutoCloseKey) && Window(db.Election).closes <= DateTime.Now));
+        var status = _store.Read(db => db.Election.Status);
+        var over = status == "Open" && _store.Read(db => db.Settings.ContainsKey(AutoCloseKey) && Ended(db));
         if (status == "Scheduled" && _store.Read(db => Window(db.Election).opens <= DateTime.Now))
         {
             _store.Write(db =>
@@ -40,8 +58,21 @@ public class Schedule
                 return 0;
             });
         }
-        if (closed) Close("system");
+        if (!over) return;
+        // Between two election days voting waits as Scheduled, so the results aren't final yet. After the last day it closes.
+        var last = _store.Write(db =>
+        {
+            if (db.Election.Status != "Open" || !Ended(db)) return false;
+            if (Window(db.Election).closes <= DateTime.Now) return true;
+            db.Election.Status = "Scheduled";
+            db.Settings.Remove(AutoCloseKey);
+            Console.WriteLine($"[schedule] Voting is done for today and opens again on {Window(db.Election).opens:MMMM d 'at' HH:mm}.");
+            return false;
+        });
+        if (last) Close("system");
     }
+
+    static bool Ended(Db db) { var (opens, closes) = Window(db.Election); return closes <= DateTime.Now || opens > DateTime.Now; }
 
     /// <summary>Opens voting now (also used to reopen a closed election).</summary>
     public void Open(string by)

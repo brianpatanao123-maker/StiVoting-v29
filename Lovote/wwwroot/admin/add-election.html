@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Add Election · STI Voting Admin</title>
+  <link rel="icon" href="/img/favicon-64.png">
+  <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
+  <script src="/js/loader.js?v=67"></script>
+  <link rel="stylesheet" href="/css/app.css?v=67">
+</head>
+<body>
+<script src="/js/app.js?v=67"></script>
+<script>
+let ME;
+(async function () {
+  ME = await adminShell("add", "Add Election");
+  if (!ME) return;
+  if (!ME.isOwner) return location.replace("/admin/organizations.html");   // only Head Admins add elections
+  const e = ME.election;
+  $("#content").innerHTML = `
+    <div class="page-head"><div class="grow"><h1>Add Election</h1><p class="muted">Adds an organization with its own election. You check the details before it's added.</p></div></div>
+    <section class="card settings-single">
+    <form id="f" class="card-body form-grid" novalidate>
+      <div class="field"><label for="o-name">Organization</label><input class="input" id="o-name" name="name" maxlength="60" placeholder="e.g. IT Society" autocomplete="off"></div>
+      <div class="field"><label for="o-el">Election name</label><input class="input" id="o-el" name="election" maxlength="200" placeholder="e.g. IT Society Election 2026" autocomplete="off"></div>
+      <div class="field span-2"><label for="o-det">Details</label><textarea class="input" id="o-det" name="details" rows="2" maxlength="500" placeholder="What this election is for (optional)"></textarea></div>
+      <div class="field"><label for="o-sy">School year</label><input class="input" id="o-sy" name="schoolYear" maxlength="50" value="${esc(e.schoolYear)}"></div>
+      <div class="field"><label for="o-ca">Campus</label><input class="input" id="o-ca" name="campus" maxlength="100" value="${esc(e.campus)}"></div>
+      ${daysField("o-date")}
+      <div class="field"><label for="o-open">Voting opens</label><input class="input" type="time" id="o-open" name="opens" value="${esc(e.opens)}"></div>
+      <div class="field"><label for="o-close">Voting closes</label><input class="input" type="time" id="o-close" name="closes" value="${esc(e.closes)}"></div>
+      <div class="field span-2"><label for="o-pl">Party-lists</label><textarea class="input" id="o-pl" name="partylists" rows="4" placeholder="One per line (optional)"></textarea><span class="hint">You can add logos, colors and more party-lists later.</span></div>
+      <div class="span-2 row wrap"><button class="btn btn-primary" type="submit">Review details</button><a class="btn btn-ghost" href="/admin/organizations.html">Cancel</a></div>
+    </form>
+    <div id="review" class="hidden">
+      <div class="card-head"><h3 tabindex="-1">Check the details</h3></div>
+      <div class="card-body stack"><dl class="kv" id="rows"></dl>
+      <div class="row wrap"><button class="btn btn-primary" id="save" type="button">Add election</button><button class="btn btn-ghost" id="back" type="button">Back to edit</button></div></div>
+    </div></section>`;
+  const f = $("#f"), days = bindDays("o-date", []);
+  let v;
+  const show = (review) => { f.classList.toggle("hidden", review); $("#review").classList.toggle("hidden", !review); scrollTo(0, 0); (review ? $("#review h3") : $("#o-name")).focus(); };
+  f.onsubmit = (ev) => {
+    ev.preventDefault();
+    v = formData(f);
+    v.days = days();
+    v.partylists = v.partylists.split("\n").map((x) => x.trim()).filter(Boolean);
+    if (!v.name || !v.election || !v.schoolYear || !v.campus) return toast("Fill in the organization, election name, school year and campus.", "error");
+    if (!v.days.length || !v.opens || !v.closes) return toast("Set the election days and voting hours.", "error");
+    if (v.closes <= v.opens) return toast("Voting must close after it opens.", "error");
+    $("#rows").innerHTML = [["Organization", v.name], ["Election", v.election], ["Details", v.details], ["School year", v.schoolYear], ["Campus", v.campus],
+      ["Election days", fmtDays(v)], ["Voting hours", `${fmtTime(v.opens)} – ${fmtTime(v.closes)} each day`], ["Party-lists", v.partylists.join(", ")]]
+      .map(([k, x]) => `<dt>${k}</dt><dd style="text-align:left;overflow-wrap:anywhere">${esc(x) || "None"}</dd>`).join("");
+    show(true);
+  };
+  $("#back").onclick = () => show(false);
+  $("#save").onclick = async (ev) => {
+    const done = busy(ev.currentTarget, "Adding");
+    try { await api("/api/admin/clubs/", { body: v }); location.href = "/admin/organizations.html"; }
+    catch (x) { done(); toast(x.message, "error"); }
+  };
+})();
+</script>
+</body>
+</html>

@@ -29,7 +29,9 @@ public class Election
     public string Name { get; set; } = "Student Council Election 2026";
     public string SchoolYear { get; set; } = "SY 2026–2027";
     public string Campus { get; set; } = "STI College";
+    /// <summary>The first election day. Days has every one, in order; voting opens and closes at the same hours on each.</summary>
     public string Date { get; set; } = "2026-10-29";
+    public List<string> Days { get; set; } = new();
     public string Opens { get; set; } = "08:00";
     public string Closes { get; set; } = "17:00";
     /// <summary>Draft → Scheduled → Open → Closed. Scheduled opens and closes by itself at the set times.</summary>

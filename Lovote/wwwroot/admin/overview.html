@@ -6,11 +6,11 @@
   <title>Analytics · STI Voting Admin</title>
   <link rel="icon" href="/img/favicon-64.png">
   <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
-  <script src="/js/loader.js?v=60"></script>
-  <link rel="stylesheet" href="/css/app.css?v=60">
+  <script src="/js/loader.js?v=67"></script>
+  <link rel="stylesheet" href="/css/app.css?v=67">
 </head>
 <body>
-<script src="/js/app.js?v=60"></script>
+<script src="/js/app.js?v=67"></script>
 <script>
 let O;
 
@@ -60,7 +60,7 @@ function render() {
     <div class="page-head stacked">
       <div class="grow">
         <h1>${esc(e.name)}</h1>
-        <p class="muted">${esc(e.schoolYear)}, ${esc(fmtDate(e.date))}, ${esc(fmtTime(e.opens))} to ${esc(fmtTime(e.closes))}</p>
+        <p class="muted">${esc(e.schoolYear)}, ${esc(fmtDays(e))}, ${esc(fmtTime(e.opens))} to ${esc(fmtTime(e.closes))}</p>
       </div>
       <div class="row wrap no-print">
         ${statusPill(e.status)}
@@ -152,7 +152,7 @@ function printReport() {
   const e = O.election, row = (cells, cls = "") => `<tr class="${cls}">${cells.map(([v, n]) => `<td${n ? ' class="n"' : ""}>${v}</td>`).join("")}</tr>`;
   return `<div class="print-report report">
     <h1>${esc(e.name)} — voting summary</h1>
-    <p class="meta">${esc(e.campus)} · ${esc(e.schoolYear)} · Election day ${esc(fmtDate(e.date))}, ${esc(fmtTime(e.opens))}–${esc(fmtTime(e.closes))} · Status: ${esc(e.status)} · Printed ${esc(new Date().toLocaleString())}</p>
+    <p class="meta">${esc(e.campus)} · ${esc(e.schoolYear)} · Election day ${esc(fmtDays(e))}, ${esc(fmtTime(e.opens))}–${esc(fmtTime(e.closes))} · Status: ${esc(e.status)} · Printed ${esc(new Date().toLocaleString())}</p>
 
     <h2>1. Turnout</h2>
     <table><thead><tr><th>Group</th><th class="n">Eligible</th><th class="n">Voted</th><th class="n">Not voted</th><th class="n">Turnout</th></tr></thead><tbody>
