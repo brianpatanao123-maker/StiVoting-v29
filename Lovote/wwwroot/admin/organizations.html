@@ -3,18 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Organizations · STI Voting Admin</title>
+  <title>Links · STI Voting Admin</title>
   <link rel="icon" href="/img/favicon-64.png">
   <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
-  <script src="/js/loader.js?v=76"></script>
-  <link rel="stylesheet" href="/css/app.css?v=76">
+  <script src="/js/loader.js?v=85"></script>
+  <link rel="stylesheet" href="/css/app.css?v=85">
 </head>
 <body>
-<script src="/js/app.js?v=76"></script>
+<script src="/js/app.js?v=85"></script>
 <script>
 let ME, LIST = [], LINKS = [];
 (async function () {
-  ME = await adminShell("clubs", "Organizations");
+  ME = await adminShell("clubs", "Links");
   if (!ME) return;
   await load();
 })();
@@ -24,7 +24,7 @@ async function load() {
   catch (e) { toast(e.message, "error"); return; }
   $("#content").innerHTML = `
     <div class="page-head">
-      <div class="grow"><h1>Organizations</h1><p class="muted">Every election in the system. Each has its own voters, positions, candidates, codes and results.</p></div>
+      <div class="grow"><h1>Links</h1><p class="muted">Every election in the system and the links voters open. Each has its own voters, positions, candidates, codes and results.</p></div>
     </div>
     <div class="org-grid">${LIST.map((o) => {
       const now = String(o.id) === ORG;

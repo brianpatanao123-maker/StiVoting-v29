@@ -6,8 +6,8 @@
   <title>Admin sign in · STI Voting</title>
   <link rel="icon" href="/img/favicon-64.png">
   <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
-  <script src="/js/loader.js?v=76"></script>
-  <link rel="stylesheet" href="/css/app.css?v=76">
+  <script src="/js/loader.js?v=85"></script>
+  <link rel="stylesheet" href="/css/app.css?v=85">
 </head>
 <body class="auth-page" data-mode="login">
   <div class="anim-bg" aria-hidden="true"><i></i><i></i><i></i><b></b><b></b></div>
@@ -29,8 +29,8 @@
   </main>
   <div class="auth-foot">This page only opens on the server laptop. Voters sign in from the other computers.</div>
 
-<script src="/js/app.js?v=76"></script>
-<script src="/js/login-building.js?v=76"></script>
+<script src="/js/app.js?v=85"></script>
+<script src="/js/login-building.js?v=85"></script>
 <script>
 const SIDE = {
   login:  ["Election administration", "Manage voters, the ballot and the results of the student council election."],
@@ -126,11 +126,9 @@ function fail(m, fields = []) {
   fields.forEach((id) => { const f = $(id); if (f) { f.classList.add("bad"); f.addEventListener("input", () => f.classList.remove("bad"), { once: true }); } });
   $(fields[0] || "#nope")?.focus?.();
 }
-// Right sign-in: a check mark draws itself, then the admin page opens.
 function success(title, sub, then) {
   LoginBuilding.hop(); LoginBuilding.spin();
-  $(".auth-card").insertAdjacentHTML("beforeend", `<div class="success-veil" role="status"><svg viewBox="0 0 92 92"><circle cx="46" cy="46" r="41"/><path d="M28 47l12 12 24-26"/></svg><b>${esc(title)}</b><span class="muted">${esc(sub)}</span></div>`);
-  setTimeout(then, reduceMotion ? 300 : 1300);
+  successVeil($(".auth-card"), title, sub, then);
 }
 function note(m) { const n = $("#note"); if (n) { n.textContent = m; n.classList.remove("hidden"); } }
 

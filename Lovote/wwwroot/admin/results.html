@@ -6,19 +6,69 @@
   <title>Results · STI Voting Admin</title>
   <link rel="icon" href="/img/favicon-64.png">
   <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
-  <script src="/js/loader.js?v=76"></script>
-  <link rel="stylesheet" href="/css/app.css?v=76">
+  <script src="/js/loader.js?v=85"></script>
+  <link rel="stylesheet" href="/css/app.css?v=85">
   <style>
-    .standing { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 0; }
-    .standing > div { display: flex; gap: 12px; align-items: center; padding: 14px 20px; border-top: 1px solid var(--border-2); }
-    .standing .sw { width: 10px; align-self: stretch; border-radius: 3px; background: var(--c); flex: none; }
-    .standing b.n { font-family: var(--font-head); font-size: 22px; margin-left: auto; text-align: right; line-height: 1.1; }
-    .standing b.n small { display: block; font-family: var(--font); font-weight: 400; font-size: 11.5px; color: var(--muted); }
-    @media print { .lb-grid { grid-template-columns: 1fr 1fr; } .lb-grid .card { break-inside: avoid; } }
+    .rs { --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17; --abst: #c5ccd6; }
+    html[data-theme="dark"] .rs { --abst: #55606d; }
+    .rs-stats { display: grid; grid-template-columns: 1.3fr 1fr 1fr 1fr; gap: 14px; margin-bottom: 14px; }
+    .rs-stat { padding: 18px 20px; }
+    .rs-stat small { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+    .rs-stat b { display: block; margin: 4px 0 2px; font: 700 30px/1.1 var(--font-head); font-variant-numeric: tabular-nums; }
+    .rs-stat span.sub { font-size: 12px; color: var(--muted); }
+    .rs-stat.hl { background: color-mix(in srgb, var(--brand-primary, #0072bc) 38%, #06121f); border-color: transparent; color: #fff; }
+    .rs-stat.hl small, .rs-stat.hl span.sub { color: rgba(255, 255, 255, .8); }
+    .rs-stat.hl b { font-size: 46px; color: #fff200; }
+    .rs-meter { display: block; height: 8px; margin: 10px 0 8px; border-radius: 99px; overflow: hidden; background: rgba(255, 255, 255, .18); }
+    .rs-meter i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #fff200, #fcaf17); }
+    .rs-top { display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; margin-bottom: 22px; }
+    .rs-top > .card, .rs-pos { padding: 18px 20px; min-width: 0; }
+    .rs-head { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 10px; flex-wrap: wrap; margin-bottom: 12px; }
+    .rs-head .meta { font-size: 12.5px; color: var(--muted); }
+    .rs-groups { display: grid; gap: 14px; }
+    .rs-row { display: grid; grid-template-columns: 130px 1fr 92px; gap: 12px; align-items: center; font-size: 13.5px; }
+    .rs-row .bar { height: 10px; }
+    .rs-row.sub .bar > span { opacity: .6; }
+    .rs-row .v { text-align: right; font-variant-numeric: tabular-nums; }
+    .rs-row .v small { display: block; font-size: 11.5px; color: var(--muted); }
+    .rs-line { height: 1px; background: var(--border); }
+    .rs-sec { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+    .rs-sec h2 { flex: 1; min-width: 180px; }
+    .rs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(440px, 100%), 1fr)); gap: 14px; }
+    .rs-body { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 20px; align-items: center; }
+    .rs-donut { position: relative; width: 160px; height: 160px; }
+    .rs-donut svg { width: 100%; height: 100%; overflow: visible; }
+    .rs-donut path { stroke: var(--surface); stroke-width: 2; stroke-linejoin: round; transform-origin: 90px 90px; transition: opacity .2s, transform .2s; print-color-adjust: exact; }
+    .rs-empty { fill: none; stroke: var(--border-2); stroke-width: 28; }
+    .rs-donut path.dim { opacity: .28; }
+    .rs-donut path.hot { transform: scale(1.045); }
+    .rs-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; pointer-events: none; }
+    .rs-center b { font: 700 25px/1.15 var(--font-head); font-variant-numeric: tabular-nums; }
+    .rs-center span { max-width: 92px; font-size: 11.5px; font-weight: 600; line-height: 1.25; color: var(--muted); overflow-wrap: anywhere; }
+    .rs-legend { display: grid; gap: 2px; min-width: 0; }
+    .rs-item { display: flex; gap: 10px; align-items: center; padding: 7px 8px; border-radius: 9px; }
+    .rs-item.hot { background: var(--surface-2); }
+    .rs-item .sw { width: 12px; height: 12px; flex: none; border-radius: 4px; background: var(--c); print-color-adjust: exact; }
+    .rs-item .who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .rs-item .who b { font-weight: 600; }
+    .rs-item.win .who b { font-weight: 800; }
+    .rs-item .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+    .rs-item .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .rs-item .num small { display: block; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+    .rs-tip { position: fixed; z-index: 80; pointer-events: none; padding: 8px 10px; border-radius: 8px; background: #0f1b2d; color: #fff; font-size: 12.5px; box-shadow: 0 8px 24px rgba(0, 0, 0, .25); }
+    .rs-tip b { display: block; }
+    .rs-in .rs-donut path { animation: rsPop .6s cubic-bezier(.2, .8, .2, 1) backwards; }
+    .rs-in .rs-meter i, .rs-in .rs-row .bar > span { animation: rsGrow 1.1s cubic-bezier(.2, .8, .2, 1) backwards; }
+    @keyframes rsPop { from { opacity: 0; transform: rotate(-12deg) scale(.9); } }
+    @keyframes rsGrow { from { width: 0; } }
+    @media (prefers-reduced-motion: reduce) { .rs-in .rs-donut path, .rs-in .rs-meter i, .rs-in .rs-row .bar > span { animation: none; } }
+    @media (max-width: 1100px) { .rs-stats { grid-template-columns: 1fr 1fr; } .rs-top { grid-template-columns: 1fr; } }
+    @media (max-width: 560px) { .rs-stats, .rs-body { grid-template-columns: minmax(0, 1fr); } .rs-body { justify-items: center; } .rs-legend { width: 100%; } .rs-row { grid-template-columns: 96px 1fr 80px; } }
+    @media print { .rs-grid, .rs-top { grid-template-columns: 1fr 1fr; } .rs-body { grid-template-columns: 110px minmax(0, 1fr); gap: 10px; } .rs-donut { width: 110px; height: 110px; } .rs-center b { font-size: 17px; } .rs-item { padding: 3px 4px; } .rs-item .avatar, .rs-tip { display: none; } .rs-stat.hl { print-color-adjust: exact; } }
   </style>
 </head>
 <body>
-<script src="/js/app.js?v=76"></script>
+<script src="/js/app.js?v=85"></script>
 <script>
 let O, ME, HIST = [], past = "", filter = "all";   // past: the history number being shown, or "" for the current election
 
@@ -38,9 +88,9 @@ async function load(quiet) {
   O = x;
   const y = scrollY;
   if (quiet) document.body.classList.add("no-anim");
-  render();
-  if (quiet) { scrollTo(0, y); $$("[data-count]").forEach((el) => { el.dataset.counted = "1"; el.textContent = Number(el.dataset.count).toLocaleString(undefined, { maximumFractionDigits: +(el.dataset.decimals || 0), minimumFractionDigits: +(el.dataset.decimals || 0) }) + (el.dataset.suffix || ""); }); $$(".ring .value").forEach((c) => (c.style.strokeDashoffset = c.dataset.offset)); requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.remove("no-anim"))); }
-  else { reveal($("#content")); requestAnimationFrame(() => requestAnimationFrame(() => $$(".ring .value").forEach((c) => (c.style.strokeDashoffset = c.dataset.offset)))); }
+  render(!quiet);
+  if (quiet) { scrollTo(0, y); $$("[data-count]").forEach((el) => { el.dataset.counted = "1"; el.textContent = Number(el.dataset.count).toLocaleString(undefined, { maximumFractionDigits: +(el.dataset.decimals || 0), minimumFractionDigits: +(el.dataset.decimals || 0) }) + (el.dataset.suffix || ""); }); requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.remove("no-anim"))); }
+  else reveal($("#content"));
   if (!past && !window._timer && O.election.status === "Open") window._timer = refreshTimer("#tick", 30, load);
 }
 
@@ -56,7 +106,8 @@ function fromHistory(h) {
     r.candidates.push({ id: i + 1, name: x.candidate, votes: x.votes, partylistId: partylists.find((p) => p.name === x.partylist)?.id });
     if (x.winner) r.winners.push(i + 1);
   });
-  return { election: { ...h.head, status: "Closed" }, eligible: h.head.eligible, voted: h.head.ballots, partylists, results, updated: Date.now() };
+  const tally = (key) => Object.values(h.turnout.reduce((m, t) => { const g = (m[t[key]] ??= { name: t[key], eligible: 0, voted: 0 }); g.eligible += t.eligible; g.voted += t.voted; return m; }, {}));
+  return { byDept: tally("dept").map((g) => ({ ...g, dept: g.name })), byCourse: tally("course").map((g) => ({ ...g, code: g.name })), election: { ...h.head, status: "Closed" }, eligible: h.head.eligible, voted: h.head.ballots, partylists, results, updated: Date.now() };
 }
 
 // Which results to show: an organization's, or a past election of the open organization.
@@ -71,11 +122,11 @@ async function pick(v) {
   await load();
 }
 
-function render() {
+function render(anim) {
   const e = O.election, final = e.status === "Closed";
   $("#content").innerHTML = `
     <div class="print-only" style="margin-bottom:12px"><p class="muted">${esc(e.campus)} · printed ${esc(new Date().toLocaleString())}</p></div>
-    <div class="page-head">
+    <div class="page-head stacked">
       <div class="grow">
         <h1>Results</h1>
         <p class="muted">${esc(e.name)}, ${esc(e.schoolYear)}. ${final
@@ -92,59 +143,100 @@ function render() {
       </div>
     </div>
 
-    <div class="row between wrap no-print" style="margin-bottom:16px">
-      <div class="chips" role="group" aria-label="Show">
-        ${[["all", "All positions"], ["College", "College"], ["Basic Education", "Basic Education"]].map(([k, l]) => `<button class="chip" data-f="${k}" aria-pressed="${k === filter}">${l}</button>`).join("")}
+    <div class="rs${anim ? " rs-in" : ""}" id="rs">
+      <div class="rs-stats">
+        <div class="card rs-stat hl"><small>Turnout</small><b data-count="${pct(O.voted, O.eligible).toFixed(1)}" data-decimals="1" data-suffix="%">${fmtPct(O.voted, O.eligible)}</b><span class="rs-meter"><i style="width:${pct(O.voted, O.eligible)}%"></i></span><span class="sub">${fmtNum(O.voted)} of ${fmtNum(O.eligible)} students have voted</span></div>
+        ${[["Ballots cast", O.voted, final ? "Final count" : "So far"], ["Haven't voted", O.eligible - O.voted, `${fmtPct(O.eligible - O.voted, O.eligible)} of students`],
+          ["Abstentions", O.results.reduce((a, r) => a + r.abstain, 0), `Across ${O.results.length} positions`]].map(([l, n, sub]) => `<div class="card rs-stat"><small>${l}</small><b data-count="${n}">${fmtNum(n)}</b><span class="sub">${sub}</span></div>`).join("")}
       </div>
-      <div class="turnout-box">${(() => { const r = 34, len = 2 * Math.PI * r, off = len * (1 - pct(O.voted, O.eligible) / 100);
-          return `<span class="ring-wrap"><svg class="ring lg" viewBox="0 0 84 84" aria-hidden="true"><circle class="track" cx="42" cy="42" r="${r}"/><circle class="value" cx="42" cy="42" r="${r}" stroke-dasharray="${len.toFixed(1)}" style="stroke-dashoffset:${len.toFixed(1)}" data-offset="${off.toFixed(1)}"/></svg><b data-count="${pct(O.voted, O.eligible).toFixed(1)}" data-decimals="1" data-suffix="%">${fmtPct(O.voted, O.eligible)}</b></span>`; })()}
-        <span class="small muted"><b style="color:var(--text);font-size:15px" data-count="${O.voted}">${fmtNum(O.voted)}</b> of ${fmtNum(O.eligible)}<br>students have voted</span></div>
+      <div class="rs-top"><section class="card">${partyShare(final)}</section><section class="card">${groups()}</section></div>
+      <div class="rs-sec"><h2>Results by position</h2>
+        <div class="chips no-print" role="group" aria-label="Show">
+          ${[["all", "All positions"], ["College", "College"], ["Basic Education", "Basic Education"]].map(([k, l]) => `<button class="chip" data-f="${k}" aria-pressed="${k === filter}">${l}</button>`).join("")}
+        </div></div>
+      <div class="rs-grid" id="board"></div>
     </div>
-
-    ${O.partylists.length ? `<div class="card" style="margin-bottom:16px">
-      <div class="lb-head"><h3>Party-list standing</h3><span class="meta">Positions each party-list is ${final ? "winning" : "leading"}</span></div>
-      ${(() => { const tot = O.partylists.reduce((a, p) => a + p.votes, 0); return tot ? `<div class="share-strip" title="Share of candidate votes">${O.partylists.map((p, i) => `<span style="--c:${esc(p.color)};--i:${i};width:${pct(p.votes, tot)}%" title="${esc(p.name)}: ${fmtPct(p.votes, tot)}"></span>`).join("")}</div>` : ""; })()}
-      <div class="standing">${O.partylists.slice().sort((a, b) => b.leading - a.leading || b.votes - a.votes).map((p) => `
-        <div><span class="sw" style="--c:${esc(p.color)}"></span><span><b>${esc(p.name)}</b><br><span class="small muted">${p.candidates} candidate${p.candidates === 1 ? "" : "s"} · ${fmtNum(p.votes)} votes</span></span>
-        <b class="n"><span data-count="${p.leading}">${p.leading}</span><small>${final ? "won" : "leading"}</small></b></div>`).join("")}</div>
-    </div>` : ""}
-
-    <div class="lb-grid" id="board"></div>
-    <p class="small muted" style="margin-top:16px">Shares are out of all ballots for that position, abstentions included. College and Basic Education vote separately, and a representative is chosen only by students of that program.</p>`;
+    <p class="small muted" style="margin-top:16px">Shares are out of all ballots for that position, abstentions included. Point at a slice or a name to see its numbers. College and Basic Education vote separately, and a representative is chosen only by students of that program.</p>`;
   $("#pick").onchange = (ev) => pick(ev.target.value);
   $$("[data-f]").forEach((b) => (b.onclick = () => {
     filter = b.dataset.f;
     $$("[data-f]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
-    board(); reveal($("#board"));
+    $("#rs").classList.add("rs-in"); board(); reveal($("#board"));
   }));
   board();
+  hover($("#rs"));
+}
+
+// One slice of the donut, angles from 12 o'clock.
+function arc(a0, a1) {
+  if (a1 - a0 >= Math.PI * 2 - 1e-6) a1 = a0 + Math.PI * 2 - 1e-4;   // a full ring can't start and end on the same point
+  const p = (r, a) => `${(90 + r * Math.sin(a)).toFixed(2)} ${(90 - r * Math.cos(a)).toFixed(2)}`, big = a1 - a0 > Math.PI ? 1 : 0;
+  return `M${p(86, a0)}A86 86 0 ${big} 1 ${p(86, a1)}L${p(58, a1)}A58 58 0 ${big} 0 ${p(58, a0)}Z`;
+}
+// parts: [{ k, label, value, color, sub, html }]. The list beside it has every number, so the drawing is hidden from screen readers.
+function donut(parts, center) {
+  const sum = parts.reduce((a, p) => a + p.value, 0);
+  let a = 0;
+  return `<div class="rs-body" data-g><div class="rs-donut"><svg viewBox="0 0 180 180" aria-hidden="true">${sum ? parts.filter((p) => p.value).map((p, i) => { const from = a; a += (p.value / sum) * Math.PI * 2; return `<path d="${arc(from, a)}" style="fill:${esc(p.color)};animation-delay:${i * 70}ms" data-k="${p.k}" data-label="${esc(p.label)}" data-sub="${esc(p.sub)}"></path>`; }).join("") : '<circle class="rs-empty" cx="90" cy="90" r="72"></circle>'}</svg><div class="rs-center">${center}</div></div>
+    <div class="rs-legend">${parts.map((p) => `<div class="rs-item${p.win ? " win" : ""}" data-k="${p.k}"><span class="sw" style="--c:${esc(p.color)}"></span>${p.html}</div>`).join("")}</div></div>`;
+}
+const num = (big, votes) => `<span class="num"><b>${big}</b><small>${fmtNum(votes)} vote${votes === 1 ? "" : "s"}</small></span>`;
+
+function partyShare(final) {
+  const by = new Map();
+  O.results.forEach((r) => r.candidates.forEach((c) => { const pl = partyOf(O.partylists, c.partylistId), g = by.get(pl) || { votes: 0, won: 0 }; g.votes += c.votes; g.won += standing(r, c) === "win" ? 1 : 0; by.set(pl, g); }));
+  const all = [...by.values()].reduce((a, g) => a + g.votes, 0);
+  const parts = [...by].sort((a, b) => b[1].votes - a[1].votes).map(([pl, g], i) => ({ k: i, label: pl.name, value: g.votes, color: pl.color, sub: `${fmtNum(g.votes)} votes · ${fmtPct(g.votes, all)}`,
+    html: `<span class="who"><b>${esc(pl.name)}</b><br><span class="small muted">${g.won} position${g.won === 1 ? "" : "s"} ${final ? "won" : "leading"}</span></span>${num(fmtPct(g.votes, all), g.votes)}` }));
+  return `<div class="rs-head"><h3>Party-list standing</h3><span class="meta">Share of candidate votes, abstentions left out</span></div>`
+    + (parts.length ? donut(parts, all ? `<b>${fmtPct(parts[0].value, all)}</b><span>${esc(parts[0].label)}</span>` : "<span>No votes yet</span>") : '<p class="small muted">No candidates yet.</p>');
+}
+
+function groups() {
+  const row = (name, g, cls = "") => `<div class="rs-row ${cls}"><span>${esc(name)}</span><span class="bar"><span style="display:block;width:${pct(g.voted, g.eligible)}%"></span></span><span class="v"><b>${fmtPct(g.voted, g.eligible)}</b><small>${fmtNum(g.voted)} / ${fmtNum(g.eligible)}</small></span></div>`;
+  const programs = O.byCourse.filter((c) => c.eligible).sort((a, b) => pct(b.voted, b.eligible) - pct(a.voted, a.eligible));
+  return `<div class="rs-head"><h3>Turnout by group</h3><span class="meta">Students who have voted</span></div>
+    <div class="rs-groups">${O.byDept.filter((d) => d.eligible).map((d) => row(d.dept, d)).join("")}${programs.length ? '<div class="rs-line"></div>' : ""}${programs.map((c) => row(c.code, c, "sub")).join("")}</div>`;
 }
 
 function board() {
   const final = O.election.status === "Closed";
   const list = O.results.filter((r) => filter === "all" || r.dept === filter);
   $("#board").innerHTML = list.map((r) => {
-    let rank = 0, prev = null;
-    const rows = r.candidates.map((c, i) => {
-      if (c.votes !== prev) { rank = i + 1; prev = c.votes; }
-      const pl = partyOf(O.partylists, c.partylistId), st = standing(r, c), first = !!st;
-      const tag = st === "tie" ? '<span class="pill pill-amber">Tied</span>' : st ? `<span class="pill final-badge">${final ? "Winner" : "Leading"}</span>` : "";
-      return `<div class="lb-row ${first ? "first" : ""}">
-        <span class="lb-rank">${rank}</span>${avatar(c.name, c.photo, pl.color)}
-        <div class="who"><b>${esc(personName(c.name))}</b><div class="row wrap small muted" style="gap:6px;margin-top:2px">${partyTag(pl)} ${tag}</div>
-          <div class="bar"><span style="width:${pct(c.votes, r.total)}%"></span></div></div>
-        <div class="bar-col"><div class="bar"><span style="width:${pct(c.votes, r.total)}%"></span></div></div>
-        <div class="lb-votes"><span data-count="${c.votes}">${fmtNum(c.votes)}</span><small>${fmtPct(c.votes, r.total)}</small></div></div>`;
-    }).join("");
-    return `<section class="card">
-      <div class="lb-head"><h3>${esc(r.name)}</h3><span class="meta">${esc(r.scope)}${seatsNote(r)} · ${fmtNum(r.total)} of ${fmtNum(r.eligible)} voted</span></div>
-      ${rows || `<p class="small muted" style="padding:6px 20px 16px">No candidates. <a href="/admin/candidates.html#candidates">Add candidates</a></p>`}
-      <div class="lb-row abstain-row"><span class="lb-rank">–</span><span class="avatar" style="background:var(--surface-2)"></span>
-        <div class="who"><b style="font-weight:400">Abstained</b><div class="bar"><span style="width:${pct(r.abstain, r.total)}%;background:var(--faint)"></span></div></div>
-        <div class="bar-col"><div class="bar"><span style="width:${pct(r.abstain, r.total)}%;background:var(--faint)"></span></div></div>
-        <div class="lb-votes">${fmtNum(r.abstain)}<small>${fmtPct(r.abstain, r.total)}</small></div></div>
-    </section>`;
+    // Party colors when every candidate's is different; otherwise one color per candidate, so no two slices look the same.
+    const colors = r.candidates.map((c) => partyOf(O.partylists, c.partylistId).color), own = new Set(colors).size === colors.length;
+    // Colors go by candidate, not by rank, so they don't swap when the counts change.
+    const order = r.candidates.map((c) => c.id).sort((a, b) => a - b);
+    const parts = r.candidates.map((c, i) => {
+      const pl = partyOf(O.partylists, c.partylistId), st = standing(r, c), n = order.indexOf(c.id);
+      return { k: i, label: personName(c.name), value: c.votes, win: st === "win", sub: `${fmtNum(c.votes)} votes · ${fmtPct(c.votes, r.total)}`,
+        color: own ? pl.color : n < 6 ? `var(--s${n + 1})` : `hsl(${(n * 137) % 360} 50% 55%)`,
+        html: `${avatar(c.name, c.photo, pl.color, "avatar-sm")}<span class="who"><b>${esc(personName(c.name))}</b><span class="tags">${partyTag(pl)}${st === "tie" ? '<span class="pill pill-amber">Tied</span>' : st ? `<span class="pill final-badge">${final ? "Winner" : "Leading"}</span>` : ""}</span></span>${num(fmtPct(c.votes, r.total), c.votes)}` };
+    });
+    parts.push({ k: "ab", label: "Abstained", value: r.abstain, color: "var(--abst)", sub: `${fmtNum(r.abstain)} votes · ${fmtPct(r.abstain, r.total)}`, html: `<span class="who muted">Abstained</span>${num(fmtPct(r.abstain, r.total), r.abstain)}` });
+    const [a, b] = r.candidates, gap = a && b ? a.votes - b.votes : 0;
+    const center = !a?.votes ? (r.abstain ? "<span>No candidate votes</span>" : "<span>No votes yet</span>") : r.seats > 1 ? `<b>${r.seats}</b><span>winners</span>`
+      : `<b>${fmtPct(a.votes, r.total)}</b><span>${!b ? "Only candidate" : gap ? `${final ? "Won" : "Leading"} by ${fmtNum(gap)}` : "Tied"}</span>`;
+    return `<section class="card rs-pos"><div class="rs-head"><h3>${esc(r.name)}</h3><span class="meta">${esc(r.scope)}${seatsNote(r)} · ${fmtNum(r.total)} of ${fmtNum(r.eligible)} voted</span></div>
+      ${r.candidates.length ? donut(parts, center) : `<p class="small muted">No candidates.${past ? "" : ' <a href="/admin/candidates.html#candidates">Add candidates</a>'}</p>`}</section>`;
   }).join("") || '<div class="card empty">No positions yet. Add them in <a href="/admin/candidates.html">Positions &amp; candidates</a>.</div>';
+}
+
+// Pointing at a slice or a name highlights both; a slice also shows its numbers.
+function hover(root) {
+  $(".rs-tip")?.remove();
+  const tip = document.createElement("div"); tip.className = "rs-tip"; tip.hidden = true; root.append(tip);
+  root.onpointermove = (ev) => {
+    const el = ev.target.closest("[data-k]"), g = el?.closest("[data-g]");
+    $$(".hot, .dim", root).forEach((x) => x.classList.remove("hot", "dim"));
+    if (g) $$("[data-k]", g).forEach((x) => { const same = x.dataset.k === el.dataset.k; x.classList.toggle("hot", same); if (x.tagName === "path") x.classList.toggle("dim", !same); });
+    tip.hidden = el?.tagName !== "path";
+    if (tip.hidden) return;
+    tip.innerHTML = `<b>${esc(el.dataset.label)}</b>${esc(el.dataset.sub)}`;
+    tip.style.left = Math.max(8, Math.min(ev.clientX + 14, innerWidth - tip.offsetWidth - 8)) + "px";
+    tip.style.top = Math.min(ev.clientY + 14, innerHeight - tip.offsetHeight - 8) + "px";
+  };
+  root.onpointerleave = () => { tip.hidden = true; $$(".hot, .dim", root).forEach((x) => x.classList.remove("hot", "dim")); };
 }
 </script>
 </body>

@@ -47,7 +47,7 @@ e.g. `Wi-Fi  http://192.168.1.10:5080`. Type the one for the voting computers' n
   once. It puts `LoVote.lnk` on the desktop and in this folder (icon: `wwwroot/img/lovote-app.ico`).
 - The icon runs `Server/2-START-SERVER.bat`, so you can also double-click that file directly.
 
-**More than one election:** **Organizations** in the admin menu lists every election in the system with its
+**More than one election:** **Links** in the admin menu lists every election in the system with its
 party-lists. A Head Admin adds one with **Add election** and switches between them there. Everything runs in the one
 server window, on port 5080, inside StiVotingDB: the table `dbo.Organizations` lists them, and each has tables of its own
 (`org1.Voters`, `org1.Candidates`...). Voters use the link shown on that page (`http://.../?e=1`).

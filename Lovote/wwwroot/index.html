@@ -6,8 +6,8 @@
   <title>Sign in to vote · STI Voting</title>
   <link rel="icon" href="/img/favicon-64.png">
   <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
-  <script src="/js/loader.js?v=76"></script>
-  <link rel="stylesheet" href="/css/app.css?v=76">
+  <script src="/js/loader.js?v=85"></script>
+  <link rel="stylesheet" href="/css/app.css?v=85">
 </head>
 <body class="front">
   <div class="anim-bg" aria-hidden="true"><i></i><i></i><i></i><b></b><b></b></div>
@@ -74,7 +74,7 @@
 
 <script src="/vendor/gsap.min.js"></script>
 <script src="/vendor/lenis.min.js"></script>
-<script src="/js/app.js?v=76"></script>
+<script src="/js/app.js?v=85"></script>
 <script>
   $("#brand").href = HOME;
   $("#brand").innerHTML = brand("Student Electoral Commission");
@@ -134,8 +134,12 @@
     try {
       const r = await api("/api/voter/login", { body: { studentNo: sn, code: c } });
       sessionStorage.removeItem("sti-ballot");
-      window.StiLoader?.next();
-      location.href = r.hasVoted ? "/receipt.html" : "/ballot.html";
+      document.activeElement?.blur();   // closes the phone keyboard, so the check mark is in view
+      successVeil($(".signin-card"), "Verified", r.hasVoted ? "You already voted. Opening your receipt…" : "Opening your ballot…", () => {
+        window.StiLoader?.next();
+        location.href = r.hasVoted ? "/receipt.html" : "/ballot.html";
+      });
+      $(".success-veil svg").scrollIntoView({ block: "center" });
     } catch (e) { showErr(e.message); done(); }
   });
 </script>

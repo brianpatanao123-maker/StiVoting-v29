@@ -43,6 +43,8 @@ ICONS.mail = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
 ICONS.clock = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v4h4"/><path d="M12 7v5l3 2"/></svg>';
 ICONS.calendar = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16" rx="2"/><path d="M3 9.5h18M8 3v3M16 3v3M8 14h3"/></svg>';
 ICONS.palette = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.7-.9 1.4-1.9-.4-1.2.4-2.1 1.6-2.1H17a4 4 0 0 0 4-4c0-5.5-4-10-9-10z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10" cy="7" r="1.2"/><circle cx="15" cy="7.5" r="1.2"/></svg>';
+ICONS.panel = '<svg class="p-close" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M5 2h14a3 3 0 0 1 3 3v14a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V5a3 3 0 0 1 3-3Zm0 2.5a.5.5 0 0 0-.5.5v14a.5.5 0 0 0 .5.5h8v-15Z"/></svg>';
+ICONS.panelOpen = '<svg class="p-open" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M5 2h14a3 3 0 0 1 3 3v14a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3v-6h2.5v6a.5.5 0 0 0 .5.5h8v-15H5a.5.5 0 0 0-.5.5v6H2V5a3 3 0 0 1 3-3Z"/><path d="M1.5 12h8.5M7 9l3 3-3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 ICONS.down = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
 ICONS.pie = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12A9 9 0 1 1 12 3"/><path d="M12 3a9 9 0 0 1 9 9h-9z"/></svg>';
 ICONS.chart = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>';
@@ -333,10 +335,10 @@ function stepper(active) {
 const ADMIN_NAV = [
   ["Main", [
     ["home", "/admin/", "home", "Dashboard"],
-    ["addgroup", "", "", "Add Election", [
-      ["add", "/admin/add-election.html", "plus", "Add Election"],
-      ["clubs", "/admin/organizations.html", "flag", "Organization"],
-    ]],
+  ]],
+  ["Election Setup", [
+    ["add", "/admin/add-election.html", "plus", "Add Election"],
+    ["clubs", "/admin/organizations.html", "flag", "Links"],
   ]],
   ["Elections", [["elections"]]],
   ["Academic", [
@@ -374,7 +376,7 @@ const ADMIN_LABEL = Object.fromEntries([...NAV_PAGES.map((p) => [p.k, p.label]),
 // only one is open at a time, and it stays open only while you're on one of its pages.
 const NAV_STATUS = { Open: ["live", "LIVE"], Scheduled: ["soon", "UPCOMING"], Closed: ["ended", "ENDED"] };
 let navKey = "";
-const navSubs = (items) => items.map(([k, href, ic, label]) => `<a class="sb-sub" href="${href}" data-k="${k}">${icon(ic)}<span>${label}</span></a>`).join("");
+const navSubs = (items) => items.map(([k, href, ic, label]) => `<a class="sb-sub" href="${href}" data-k="${k}" title="${label}">${icon(ic)}<span>${label}</span></a>`).join("");
 const navOpen = (() => { try { return new Set(JSON.parse(sessionStorage.getItem("sti-nav") || "[]")); } catch { return new Set(); } })();
 function navSync() {
   $$(".sb-grp").forEach((g) => { const b = $("button", g), on = navOpen.has(b.getAttribute("aria-controls")); g.classList.toggle("open", on); b.setAttribute("aria-expanded", String(on)); });
@@ -400,7 +402,7 @@ function drawElections(list) {
   box.innerHTML = list.map((o) => {
     const here = String(o.id) === ORG, [cls, badge] = NAV_STATUS[o.election.status] || ["setup", "SETUP"];
     return `<div class="sb-grp ${cls}${here ? " here" : ""}" data-id="${o.id}">
-      <button type="button" aria-controls="sbg-${o.id}" title="${esc(o.name)} - ${esc(o.election.name)}"><span class="dot"></span><span class="nm">${o.id ? esc(o.name) : "Student Elections"}</span><span class="badge">${badge}</span>${icon("down")}</button>
+      <button type="button" aria-controls="sbg-${o.id}" title="${esc(o.name)} - ${esc(o.election.name)}"><span class="gi">${icon("ballot")}</span><span class="dot"></span><span class="nm">${o.id ? esc(o.name) : "Student Elections"}</span><span class="badge">${badge}</span>${icon("down")}</button>
       <div class="sb-tree" id="sbg-${o.id}"><div>${navSubs(ELECTION_NAV)}</div></div>
     </div>`;
   }).join("");
@@ -435,6 +437,24 @@ function meAvatar(me, cls = "") {
   return `<span class="avatar ${cls} me-av">${me.photo ? `<img src="${esc(me.photo)}" alt="">` : esc(initials(me.name))}</span>`;
 }
 
+// The whole profile in a window over the current page.
+function profileWindow(me, account) {
+  openModal({
+    title: "My profile", wide: true, body: skeleton(),
+    onMount: async (bd, close) => {
+      $(".modal", bd).classList.add("prof-modal");
+      const body = $(".modal-body", bd);
+      body.addEventListener("click", (ev) => { if (ev.target.closest("a[href]")) close(); });   // a link leaves the profile
+      try {
+        if (!window.Profile) await new Promise((ok, no) => { const s = document.createElement("script"); s.src = "/js/profile.js"; s.onload = ok; s.onerror = () => no(new Error("Couldn't open your profile. Try again.")); document.head.append(s); });
+        await Profile.open(body, me);
+        if (account) $("#account", body)?.scrollIntoView();
+      } catch (e) { close(); toast(e.message, "error"); }
+    },
+  });
+}
+
+try { if (localStorage.getItem("sti-nav-mini")) document.documentElement.dataset.nav = "mini"; } catch {}
 async function adminShell(active, crumb) {
   // Draw the menu and top bar right away from the previous page's copy, so the page-change transition
   // has them in its first frame (no blank flash); the server's answer still decides access and is returned.
@@ -456,15 +476,15 @@ async function adminShell(active, crumb) {
   shell.className = "admin";
   shell.innerHTML = `
     <aside class="sidebar sb2" aria-label="Admin navigation">
-      <a class="brand" href="/admin/">${brand("Election Administration")}</a>
-      <nav class="sb-nav">${ADMIN_NAV.map(([group, items]) => `<div class="nav-group">${group}</div>` + items.map(([k, href, ic, label, subs]) =>
+      <div class="sb-top"><a class="brand" href="/admin/">${brand("Election Administration")}</a><button class="sb-toggle" type="button">${ICONS.panel}${ICONS.panelOpen}</button></div>
+      <nav class="sb-nav">${ADMIN_NAV.map(([group, items]) => `<div class="nav-group">${group}</div>` + items.filter(([k]) => k !== "add" || me.isOwner).map(([k, href, ic, label, subs]) =>
         k === "elections" ? '<div class="sb-elections"></div>'
-        : subs ? `<div class="sb-grp sb-fold"><button type="button" aria-controls="sbf-${k}">${icon(ic)}<span class="nm">${label}</span>${icon("down")}</button>
-            <div class="sb-tree" id="sbf-${k}"><div>${navSubs(subs.filter(([s]) => s !== "add" || me.isOwner))}</div></div></div>`
-        : `<a class="sb-it" href="${href}" data-k="${k}">${icon(ic)}<span>${label}</span>${k === "settings" && me.pendingAdmins ? `<span class="nav-badge" title="Admin requests waiting">${me.pendingAdmins}</span>` : ""}</a>`).join("")).join("")}</nav>
+        : subs ? `<div class="sb-grp sb-fold"><button type="button" aria-controls="sbf-${k}" title="${label}">${icon(ic)}<span class="nm">${label}</span>${icon("down")}</button>
+            <div class="sb-tree" id="sbf-${k}"><div>${navSubs(subs)}</div></div></div>`
+        : `<a class="sb-it" href="${href}" data-k="${k}" title="${label}">${icon(ic)}<span>${label}</span>${k === "settings" && me.pendingAdmins ? `<span class="nav-badge" title="Admin requests waiting">${me.pendingAdmins}</span>` : ""}</a>`).join("")).join("")}</nav>
       <div class="side-foot">
         <a class="me-link" href="/admin/profile.html" data-k="profile" title="My profile">${meAvatar(me, "avatar-sm")}<span><b>${esc(me.name)}</b><small>${me.isOwner ? "Head Admin" : "Administrator"} · My profile</small></span></a>
-        <button onclick="logout('/admin/login.html')">${icon("logout")} Sign out of admin</button>
+        <button onclick="logout('/admin/login.html')" title="Sign out of admin">${icon("logout")} Sign out of admin</button>
       </div>
     </aside>
     <div class="scrim"></div>
@@ -490,7 +510,42 @@ async function adminShell(active, crumb) {
   $$(".sb-fold", shell).forEach(navToggle);
   navKeep(navKey = active);
   drawElections(me.elections || []);
-  $(".menu-btn", shell).onclick = () => shell.classList.add("open");
+  $(".menu-btn", shell).onclick = () => shell.classList.add("open");   // phones
+  // Wider screens: the button beside the logo collapses the menu to icons, remembered on this computer.
+  const root = document.documentElement, tg = $(".sb-toggle", shell);
+  const label = () => tg.setAttribute("aria-label", root.dataset.nav === "mini" ? "Expand menu" : "Collapse menu");
+  tg.onclick = () => {
+    if (root.dataset.nav === "mini") delete root.dataset.nav; else root.dataset.nav = "mini";
+    try { localStorage.setItem("sti-nav-mini", root.dataset.nav === "mini" ? "1" : ""); } catch {}
+    label(); hideTip();
+  };
+  label();
+  // Collapsed: a small bubble beside the icon shows its name (the browser's own tooltip is held back meanwhile).
+  const tip = document.createElement("div"); tip.className = "sb-tip"; tip.hidden = true; document.body.append(tip);
+  let tipOf = null;
+  const hideTip = () => { tip.hidden = true; if (tipOf?.dataset.title) { tipOf.title = tipOf.dataset.title; delete tipOf.dataset.title; } tipOf = null; };
+  const showTip = (ev) => {
+    const el = ev.target.closest(".sidebar a, .sidebar button");
+    if (el === tipOf) return;
+    hideTip();
+    if (!el || root.dataset.nav !== "mini" || !matchMedia("(min-width: 921px)").matches) return;
+    const text = el.title || el.getAttribute("aria-label");
+    if (!text) return;
+    tipOf = el;
+    if (el.title) { el.dataset.title = el.title; el.setAttribute("aria-label", el.title); el.removeAttribute("title"); }
+    tip.textContent = text; tip.hidden = false;
+    const r = el.getBoundingClientRect(), side = $(".sidebar", shell).getBoundingClientRect().right;
+    tip.style.left = side + 8 + "px"; tip.style.top = r.top + r.height / 2 + "px";
+  };
+  const sb = $(".sidebar", shell);
+  sb.addEventListener("pointerover", showTip); sb.addEventListener("focusin", showTip);
+  sb.addEventListener("pointerleave", hideTip); sb.addEventListener("focusout", hideTip); sb.addEventListener("scroll", hideTip, true);
+  // Every link to My profile opens the window. On its own page they stay normal; Ctrl+click still opens the page in a new tab.
+  if (active !== "profile") document.addEventListener("click", (ev) => {
+    const a = ev.target.closest('a[href^="/admin/profile.html"]');
+    if (!a || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+    ev.preventDefault(); shell.classList.remove("open"); profileWindow(me, a.hash === "#account");
+  }, true);
   $(".scrim", shell).onclick = () => shell.classList.remove("open");
   $$(".sidebar a.sb-it, .sb-fold a", shell).forEach((a) => a.addEventListener("click", () => shell.classList.remove("open")));
   if (cached) {
@@ -522,7 +577,7 @@ function openSearch(initial = "") {
   document.body.appendChild(bd);
   const input = $("#sq", bd), out = $("#sr", bd);
   const close = () => { bd.classList.add("closing"); setTimeout(() => bd.remove(), 150); document.removeEventListener("keydown", key, true); };
-  const go = (i) => { const it = items[i]; if (it) { close(); location.href = it.href; if (it.href.includes("#") && location.pathname === it.href.split("#")[0]) setTimeout(() => location.reload(), 10); } };
+  const go = (i) => { const it = items[i]; if (it) { close(); if (it.href === "/admin/profile.html" && $(".me-link")) return $(".me-link").click(); location.href = it.href; if (it.href.includes("#") && location.pathname === it.href.split("#")[0]) setTimeout(() => location.reload(), 10); } };
   const paint = (groups) => {
     items = groups.flatMap((g) => g.rows);
     sel = Math.min(sel, Math.max(0, items.length - 1));
@@ -663,9 +718,16 @@ const revealObserver = "IntersectionObserver" in window
     }, { rootMargin: "0px 0px -6% 0px", threshold: 0.06 })
   : null;
 
+// Runs when the loading screen starts to fade (at once if there is none), so nothing plays behind it.
+function afterLoader(fn) {
+  const h = document.documentElement;
+  if (!h.hasAttribute("aria-busy")) return fn();
+  const mo = new MutationObserver(() => { if (!h.hasAttribute("aria-busy")) { mo.disconnect(); fn(); } });
+  mo.observe(h, { attributeFilter: ["aria-busy"] });
+}
 function reveal(root = document) {
   if (reduceMotion || !revealObserver) return;
-  const seen = new Map();
+  const seen = new Map(), els = [];
   $$(REVEAL, root).forEach((el) => {
     if (el.classList.contains("reveal") || el.closest(".modal")) return;
     // Stagger siblings: each one a little later than the one before (max 10 steps)
@@ -673,7 +735,14 @@ function reveal(root = document) {
     seen.set(el.parentElement, n + 1);
     el.style.setProperty("--i", Math.min(n, 10));
     el.classList.add("reveal");
-    revealObserver.observe(el);
+    els.push(el);
+  });
+  afterLoader(() => {
+    els.forEach((el) => revealObserver.observe(el));
+    // Voter pages slide in like the admin pages.
+    if (root.id !== "page") return;
+    root.classList.add("content-in");
+    setTimeout(() => root.classList.remove("content-in"), 900);
   });
   $$(".heat tbody tr", root).forEach((tr, r) => $$("td", tr).forEach((td, c) => td.style.setProperty("--c", r * 3 + c)));
   countUp(root);
@@ -731,6 +800,12 @@ function skeleton(kind) {
       <div class="card sk-card section">${line(30)}${line(90)}${line(80)}${line(85)}${line(70)}</div></div>`;
   }
   return `<div class="card sk-card" aria-busy="true">${line(60)}${line(90)}${line(75)}${line(40)}</div>`;
+}
+
+// ---- Right sign-in (admins and voters): a check mark draws itself over the card, then the next page opens ----
+function successVeil(card, title, sub, then) {
+  card.insertAdjacentHTML("beforeend", `<div class="success-veil" role="status"><svg viewBox="0 0 92 92"><circle cx="46" cy="46" r="41"/><path d="M28 47l12 12 24-26"/></svg><b>${esc(title)}</b><span class="muted">${esc(sub)}</span></div>`);
+  setTimeout(then, reduceMotion ? 300 : 1300);
 }
 
 // ---- Fade new content in after a tab/filter switch:  fadeIn($("#list")) ----
