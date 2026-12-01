@@ -6,11 +6,11 @@
   <title>Settings · STI Voting Admin</title>
   <link rel="icon" href="/img/favicon-64.png">
   <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
-  <script src="/js/loader.js?v=67"></script>
-  <link rel="stylesheet" href="/css/app.css?v=67">
+  <script src="/js/loader.js?v=76"></script>
+  <link rel="stylesheet" href="/css/app.css?v=76">
 </head>
 <body>
-<script src="/js/app.js?v=67"></script>
+<script src="/js/app.js?v=76"></script>
 <script>
 let ME, E, S;
 const SECTIONS = {
@@ -187,6 +187,7 @@ RENDER.appearance = () => `
       <div class="swatches">
         ${[["primary", "Main", "Header, buttons, links"], ["accent", "Accent", "Header band, sign-in button"], ["highlight", "Highlight", "Leaders and winners"]].map(([k, l, d]) => `
           <label class="swatch-field"><span><b>${l}</b><br><span class="small muted">${d}</span></span><input type="color" id="c-${k}" value="${esc(S.colors[k])}"></label>`).join("")}
+        <div class="swatch-field"><label for="c-sidebar"><b>Sidebar</b><br><span class="small muted">Admin menu background</span></label><span class="row" style="gap:6px"><input type="color" id="c-sidebar" value="${esc(S.colors.sidebar || (getTheme() === "dark" ? "#192029" : "#ffffff"))}"><button class="btn btn-ghost btn-sm" type="button" id="sbDefault">Default</button></span></div>
       </div>
       <div class="preview-box" style="margin-top:18px" id="pv"><div class="pv-top">Preview · Student Elections</div>
         <div class="pv-body"><button class="btn btn-primary btn-sm" type="button">Primary button</button><button class="btn btn-accent btn-sm" type="button">Accent button</button><span class="pill final-badge">Winner</span><a href="#" onclick="return false">A link</a></div></div>
@@ -253,13 +254,16 @@ WIRE.appearance = () => {
   document.addEventListener("keydown", onKey);
   document.addEventListener("settings:leave", () => document.removeEventListener("keydown", onKey), { once: true });
   $("#dark").onchange = (ev) => { setTheme(ev.target.checked ? "dark" : "light"); $("#darkLbl").textContent = ev.target.checked ? "On" : "Off"; ldShow(); };
-  const pickedColors = () => ({ primary: $("#c-primary").value, accent: $("#c-accent").value, highlight: $("#c-highlight").value });
+  let sidebar = S.colors.sidebar || "";   // "" follows light and dark mode
+  const pickedColors = () => ({ primary: $("#c-primary").value, accent: $("#c-accent").value, highlight: $("#c-highlight").value, sidebar });
   const live = () => { applyColors(pickedColors()); ldShow(); };
   $$("input[type=color]").forEach((i) => (i.oninput = live));
+  $("#c-sidebar").oninput = (ev) => { sidebar = ev.target.value; live(); };
+  $("#sbDefault").onclick = () => { sidebar = ""; $("#c-sidebar").value = getTheme() === "dark" ? "#192029" : "#ffffff"; live(); };
   $("#saveColors").onclick = async (ev) => {
     const done = busy(ev.currentTarget, "Saving");
     try {
-      S.colors = await api("/api/admin/settings/colors", { method: "PUT", body: { primary: $("#c-primary").value, accent: $("#c-accent").value, highlight: $("#c-highlight").value } });
+      S.colors = await api("/api/admin/settings/colors", { method: "PUT", body: pickedColors() });
       try { localStorage.setItem("sti-colors", JSON.stringify(S.colors)); } catch {}
       toast("Colors saved for every page.", "ok");
     } catch (e) { toast(e.message, "error"); }

@@ -278,7 +278,7 @@ async function logout(to) {
   if (to === "/") to = HOME;
   window.StiLoader?.leave();   // loading screen while signing out, carried onto the next page
   try { await api(to.startsWith("/admin") ? "/api/logout?admin=1" : "/api/logout", { method: "POST" }); } catch {}
-  sessionStorage.removeItem("sti-ballot"); sessionStorage.removeItem("sti-me");
+  sessionStorage.removeItem("sti-ballot"); sessionStorage.removeItem("sti-me"); sessionStorage.removeItem("sti-nav");
   location.href = to;
 }
 
@@ -333,12 +333,12 @@ function stepper(active) {
 const ADMIN_NAV = [
   ["Main", [
     ["home", "/admin/", "home", "Dashboard"],
-    ["addgroup", "", "plus", "Add Election", [
+    ["addgroup", "", "", "Add Election", [
       ["add", "/admin/add-election.html", "plus", "Add Election"],
       ["clubs", "/admin/organizations.html", "flag", "Organization"],
     ]],
-    ["elections"],
   ]],
+  ["Elections", [["elections"]]],
   ["Academic", [
     ["voters", "/admin/voters.html", "users", "Student Voters"],
     ["overgroup", "", "chart", "Overview Result", [
@@ -370,20 +370,37 @@ const HEAD_ONLY = ["email", "security"];   // settings sections only Head Admins
 const NAV_PAGES = [...ADMIN_NAV.flatMap(([, items]) => items.flatMap((it) => it[4] || (it[1] ? [it] : []))), ...ELECTION_NAV].map(([k, href, ic, label]) => ({ k, href, ic, label }));
 const ADMIN_LABEL = Object.fromEntries([...NAV_PAGES.map((p) => [p.k, p.label]), ...SETTINGS_TABS.map(([k, , , , l]) => [k, l]), ["profile", "My profile"]]);
 
-// Every election in the menu, each opening to its own links. The one being shown starts open.
+// Every election in the menu, each opening to its own links. Dropdowns open only by clicking;
+// only one is open at a time, and it stays open only while you're on one of its pages.
 const NAV_STATUS = { Open: ["live", "LIVE"], Scheduled: ["soon", "UPCOMING"], Closed: ["ended", "ENDED"] };
 let navKey = "";
 const navSubs = (items) => items.map(([k, href, ic, label]) => `<a class="sb-sub" href="${href}" data-k="${k}">${icon(ic)}<span>${label}</span></a>`).join("");
+const navOpen = (() => { try { return new Set(JSON.parse(sessionStorage.getItem("sti-nav") || "[]")); } catch { return new Set(); } })();
+function navSync() {
+  $$(".sb-grp").forEach((g) => { const b = $("button", g), on = navOpen.has(b.getAttribute("aria-controls")); g.classList.toggle("open", on); b.setAttribute("aria-expanded", String(on)); });
+  try { sessionStorage.setItem("sti-nav", JSON.stringify([...navOpen])); } catch {}
+}
+// Only the dropdown holding this page stays open.
+function navKeep(key) {
+  const groups = { ["sbg-" + ORG]: ELECTION_NAV, ...Object.fromEntries(ADMIN_NAV.flatMap(([, items]) => items).filter((it) => it[4]).map((it) => ["sbf-" + it[0], it[4]])) };
+  navOpen.forEach((id) => { if (!groups[id]?.some(([k]) => k === key)) navOpen.delete(id); });
+  navSync();
+}
 function navToggle(g) {
-  const b = $("button", g);
-  b.onclick = () => b.setAttribute("aria-expanded", String(g.classList.toggle("open")));
+  const b = $("button", g), id = b.getAttribute("aria-controls");
+  b.onclick = () => {
+    const open = !navOpen.has(id);
+    navOpen.clear();
+    if (open) navOpen.add(id);
+    navSync();
+  };
 }
 function drawElections(list) {
-  const box = $(".sb-elections"), was = Object.fromEntries($$(".sb-grp", box).map((g) => [g.dataset.id, g.classList.contains("open")]));
+  const box = $(".sb-elections");
   box.innerHTML = list.map((o) => {
-    const here = String(o.id) === ORG, open = was[o.id] ?? here, [cls, badge] = NAV_STATUS[o.election.status] || ["setup", "SETUP"];
-    return `<div class="sb-grp ${cls}${open ? " open" : ""}${here ? " here" : ""}" data-id="${o.id}">
-      <button type="button" aria-expanded="${open}" aria-controls="sbg-${o.id}" title="${esc(o.name)} - ${esc(o.election.name)}"><span class="dot"></span><span class="nm">${o.id ? esc(o.name) : "Student Elections"}</span><span class="badge">${badge}</span>${icon("down")}</button>
+    const here = String(o.id) === ORG, [cls, badge] = NAV_STATUS[o.election.status] || ["setup", "SETUP"];
+    return `<div class="sb-grp ${cls}${here ? " here" : ""}" data-id="${o.id}">
+      <button type="button" aria-controls="sbg-${o.id}" title="${esc(o.name)} - ${esc(o.election.name)}"><span class="dot"></span><span class="nm">${o.id ? esc(o.name) : "Student Elections"}</span><span class="badge">${badge}</span>${icon("down")}</button>
       <div class="sb-tree" id="sbg-${o.id}"><div>${navSubs(ELECTION_NAV)}</div></div>
     </div>`;
   }).join("");
@@ -394,9 +411,11 @@ function drawElections(list) {
       if (g.dataset.id !== ORG) { ev.preventDefault(); openElection(g.dataset.id, a.getAttribute("href")); }
     }));
   });
+  navSync();
   setNavActive(navKey);
 }
 function setNavActive(key) {
+  if (key !== navKey) navKeep(key);
   navKey = key;
   const mark = (a, on) => {
     a.classList.toggle("active", on);
@@ -406,8 +425,6 @@ function setNavActive(key) {
   $$(".sidebar a.sb-it, .sidebar .me-link, .top-me").forEach((a) =>
     mark(a, (a.dataset.k || (a.classList.contains("top-me") ? "profile" : "")) === (SETTINGS_TABS.some(([t]) => t === key) ? "settings" : key)));
   $$(".sb-grp").forEach((g) => $$("a", g).forEach((a) => mark(a, (g.classList.contains("here") || g.classList.contains("sb-fold")) && a.dataset.k === key)));
-  // The dropdown with the current page opens by itself.
-  $$(".sb-fold").forEach((g) => { if ($("a.active", g)) { g.classList.add("open"); $("button", g).setAttribute("aria-expanded", "true"); } });
   const c = $(".crumbs b"), here = $(".sb-grp.here .nm");
   if (c && here && OF_ELECTION.includes(key)) c.textContent = `${here.textContent} / ${ADMIN_LABEL[key]}`;
   else if (c && ADMIN_LABEL[key]) c.textContent = ADMIN_LABEL[key];
@@ -442,7 +459,7 @@ async function adminShell(active, crumb) {
       <a class="brand" href="/admin/">${brand("Election Administration")}</a>
       <nav class="sb-nav">${ADMIN_NAV.map(([group, items]) => `<div class="nav-group">${group}</div>` + items.map(([k, href, ic, label, subs]) =>
         k === "elections" ? '<div class="sb-elections"></div>'
-        : subs ? `<div class="sb-grp sb-fold"><button type="button" aria-expanded="false" aria-controls="sbf-${k}">${icon(ic)}<span class="nm">${label}</span>${icon("down")}</button>
+        : subs ? `<div class="sb-grp sb-fold"><button type="button" aria-controls="sbf-${k}">${icon(ic)}<span class="nm">${label}</span>${icon("down")}</button>
             <div class="sb-tree" id="sbf-${k}"><div>${navSubs(subs.filter(([s]) => s !== "add" || me.isOwner))}</div></div></div>`
         : `<a class="sb-it" href="${href}" data-k="${k}">${icon(ic)}<span>${label}</span>${k === "settings" && me.pendingAdmins ? `<span class="nav-badge" title="Admin requests waiting">${me.pendingAdmins}</span>` : ""}</a>`).join("")).join("")}</nav>
       <div class="side-foot">
@@ -471,7 +488,7 @@ async function adminShell(active, crumb) {
     setTimeout(() => main.classList.remove("content-in"), 900);
   }).observe(main, { childList: true });
   $$(".sb-fold", shell).forEach(navToggle);
-  navKey = active;
+  navKeep(navKey = active);
   drawElections(me.elections || []);
   $(".menu-btn", shell).onclick = () => shell.classList.add("open");
   $(".scrim", shell).onclick = () => shell.classList.remove("open");
@@ -776,7 +793,14 @@ function applyColors(c) {
   if (c.primary) r.setProperty("--brand-primary", c.primary);
   if (c.accent) r.setProperty("--brand-accent", c.accent);
   if (c.highlight) r.setProperty("--brand-highlight", c.highlight);
+  // The admin menu's own background; its text turns dark or white, whichever is easier to read on it.
+  const d = document.documentElement;
+  if (!/^#[0-9a-f]{6}$/i.test(c.sidebar || "")) { delete d.dataset.sb; return; }
+  const [R, G, B] = [1, 3, 5].map((i) => { const v = parseInt(c.sidebar.slice(i, i + 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+  d.dataset.sb = 0.2126 * R + 0.7152 * G + 0.0722 * B > 0.18 ? "light" : "dark";
+  r.setProperty("--brand-sidebar", c.sidebar);
 }
+try { applyColors(JSON.parse(localStorage.getItem("sti-colors"))); } catch {}   // before the menu is drawn
 const Site = (() => {
   let p = null;
   return {

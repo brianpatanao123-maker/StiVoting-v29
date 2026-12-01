@@ -392,7 +392,7 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; font-si
 .filters .search { flex: 1 1 240px; }
 .filters .select { width: auto; min-width: 140px; }
 .lock-banner { margin-bottom: 18px; }
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 18px; overflow-x: auto; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 18px; overflow: auto hidden; }
 .tab { padding: 10px 16px; border: 0; background: none; font-weight: 600; color: var(--muted); cursor: pointer; border-bottom: 3px solid transparent; margin-bottom: -1px; white-space: nowrap; }
 .tab[aria-selected="true"] { color: var(--blue); border-bottom-color: var(--yellow); }
 .menu { position: relative; display: inline-block; }
@@ -1469,7 +1469,7 @@ html[data-theme="dark"] .signin-logo { background: #fff; }
 .set-tabs .tab-hover.on { opacity: 1; }
 .set-tabs .tab-ink { bottom: -1px; height: 3px; border-radius: 2px; background: var(--blue); }
 .set-tabs .tab-ink.ready { transition: transform .38s cubic-bezier(.2, .8, .2, 1), width .38s cubic-bezier(.2, .8, .2, 1); }
-#pane.pane-in { animation: paneSlide .34s cubic-bezier(.2, .8, .2, 1) both; }
+#pane.pane-in { animation: paneSlide .34s cubic-bezier(.2, .8, .2, 1) backwards; }   /* not "both": a kept transform would trap the pop-up windows inside the page */
 @keyframes paneSlide { from { opacity: 0; transform: translateX(var(--dx, 0px)); } }
 @media (prefers-reduced-motion: reduce) { .set-tabs .tab-hover, .set-tabs .tab-ink.ready { transition: none; } #pane.pane-in { animation: none; } }
 
@@ -1715,3 +1715,16 @@ html .sidebar.sb2 nav a.sb-sub.active svg { color: var(--blue); }
 .sb-fold > button { padding-left: 12px; font-weight: 500; font-size: 14px; }
 .day-x { width: 20px; height: 20px; margin-right: -6px; color: inherit; }
 .day-x svg { width: 12px; height: 12px; }
+[id$="-add"] svg { flex: none; }   /* the + on "Add day" keeps its size */
+/* Menu: items without an icon line up with the others; election names are never cut off */
+.sb-fold > button > .nm:first-child { padding-left: 28px; }
+.sb-grp .nm { white-space: normal; line-height: 1.2; overflow-wrap: anywhere; }
+
+/* Sidebar color from Settings > Appearance > System colors */
+html[data-sb] .sidebar.sb2 { --surface: var(--brand-sidebar); box-shadow: none; }
+html[data-sb="dark"] .sidebar.sb2 { --text: #fff; --muted: #fff; --faint: rgba(255, 255, 255, .6); --blue: #fff; --border: rgba(255, 255, 255, .24); --surface-2: rgba(255, 255, 255, .16); --sb-act: rgba(0, 0, 0, .4); --sb-soft: rgba(255, 255, 255, .16); --sb-hover: rgba(255, 255, 255, .1); }
+html[data-sb="light"] .sidebar.sb2 { --text: #000; --muted: #000; --faint: rgba(11, 20, 32, .6); --blue: #000; --border: rgba(11, 20, 32, .24); --surface-2: rgba(11, 20, 32, .1); --sb-act: #0f1b2d; --sb-soft: rgba(11, 20, 32, .14); --sb-hover: rgba(11, 20, 32, .08); }
+html[data-sb="dark"] .sb-grp.setup .badge { background: var(--surface-2); color: #fff; }
+html[data-sb="light"] .sb-grp.setup .badge { background: var(--surface-2); color: #000; }
+html[data-sb] .sidebar.sb2 .brand-mark { --blue: var(--brand-primary, #0072bc); }   /* the logo stays visible on its white box */
+.admin-content:has(.ap-win:not([hidden])) { position: relative; z-index: 70; }   /* an open Appearance window covers the menu and top bar */

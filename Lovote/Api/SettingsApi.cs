@@ -9,7 +9,7 @@ using StiVoting.Data;
 
 namespace StiVoting.Api;
 
-public record ColorsReq(string? Primary, string? Accent, string? Highlight);
+public record ColorsReq(string? Primary, string? Accent, string? Highlight, string? Sidebar);
 public record SiteTextReq(string? Tagline);
 public record BallotViewReq(string? View);
 public record LoaderReq(bool? Enabled, string? When, string? Background, string? Logo, string? Bar, string? Motion, string? Size, string? Message, int? MinMs, string? LogoColor, string? BarColor);
@@ -25,7 +25,7 @@ public static class SettingsApi
 
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    public record Colors(string Primary, string Accent, string Highlight);
+    public record Colors(string Primary, string Accent, string Highlight, string? Sidebar = null);   // no sidebar color: it follows light and dark mode
     public record PresentOptions(int PerSlide, int Seconds, string Dept, string Theme, string Accent, string Background, string Transition,
         bool ShowPhotos, bool ShowParty, bool ShowTurnout, string Title);
 
@@ -134,7 +134,8 @@ public static class SettingsApi
 
         g.MapPut("/colors", (ColorsReq r, Store s) =>
         {
-            var c = new Colors(Check.Hex(r.Primary, "Main color"), Check.Hex(r.Accent, "Accent color"), Check.Hex(r.Highlight, "Highlight color"));
+            var c = new Colors(Check.Hex(r.Primary, "Main color"), Check.Hex(r.Accent, "Accent color"), Check.Hex(r.Highlight, "Highlight color"),
+                string.IsNullOrWhiteSpace(r.Sidebar) ? null : Check.Hex(r.Sidebar, "Sidebar color"));
             return s.Write(db => { db.Settings[ColorsKey] = JsonSerializer.Serialize(c, Json); return c; });
         });
         g.MapDelete("/colors", (Store s) => s.Write(db => { db.Settings.Remove(ColorsKey); return DefaultColors; }));
