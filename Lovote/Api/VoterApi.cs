@@ -9,6 +9,8 @@ public record VoterLoginReq(string? StudentNo, string? Code);
 public record Selection(int PositionId, int? CandidateId);
 public record SubmitReq(List<Selection>? Selections);
 
+public record ChooseReq(int E);
+
 public static class VoterApi
 {
     public const string Scheme = "Voter";
@@ -22,36 +24,47 @@ public static class VoterApi
             db.Election.Opens, db.Election.Closes, db.Election.Status
         }); });
 
-        app.MapPost("/api/voter/login", async (VoterLoginReq req, Organization org, Store store, Schedule sched, HttpContext ctx) =>
+        app.MapPost("/api/voter/login", async (VoterLoginReq req, Elections all, HttpContext ctx) =>
         {
-            var sn = (req.StudentNo ?? "").Trim();
+            var sn = Roll.VoterId(req.StudentNo ?? "");
             var code = (req.Code ?? "").Trim().ToUpperInvariant();
-            if (sn.Length == 0 || code.Length == 0) throw new ApiError(400, "Enter your Voter ID and voting code.");
-            if (!System.Text.RegularExpressions.Regex.IsMatch(sn, @"^\d{11}$")) throw new ApiError(400, "Your Voter ID is 11 digits.");
+            if (sn.Length == 0 || code.Length == 0) throw new ApiError(400, "Enter your Voter ID (or LRN) and voting code.");
+            if (!System.Text.RegularExpressions.Regex.IsMatch(sn, @"^\d{11}$")) throw new ApiError(400, "Your Voter ID is 11 digits, or type just your 6-digit LRN.");
             if (code.Length > 20 || !code.All(c => char.IsLetterOrDigit(c) || c == '-')) throw new ApiError(400, "Voting codes use only letters, numbers and a dash.");
-            sched.Tick();
-            var key = $"v:{org.Id}:{sn}";
+            var key = $"v:{sn}";
             if (Throttle.IsLocked(key)) throw new ApiError(429, $"Too many failed attempts. Please wait {Throttle.LockMinutes} minute(s) and try again.");
-
-            var found = store.Read(db =>
-            {
-                var v = db.Voters.FirstOrDefault(x => x.StudentNo == sn);
-                return v == null ? null : new { v.CodeHash, v.HasVoted, db.Election.Status };
-            });
-            if (found == null || !Passwords.Verify(code, found.CodeHash))
+            // One code for every election: it lives on the campus list.
+            var hash = all.Council.Read(db => db.Students.FirstOrDefault(x => x.StudentNo == sn)?.CodeHash);
+            if (string.IsNullOrEmpty(hash) || !Passwords.Verify(code, hash))
             {
                 Throttle.Fail(key);
                 throw new ApiError(401, "Voter ID or voting code is incorrect.");
             }
             Throttle.Reset(key);
-            if (!found.HasVoted && found.Status != "Open")
-                throw new ApiError(403, found.Status == "Closed" ? "Voting for this election has closed." : store.Read(db => db.Election.Status == "Scheduled"
-                    ? $"Voting opens on {Schedule.Window(db.Election).opens:MMMM d} at {Schedule.Window(db.Election).opens:h:mm tt}."
-                    : "Voting has not opened yet."));
-
-            await SignIn(ctx, sn, org.Id);
-            return Results.Ok(new { hasVoted = found.HasVoted });
+            var list = ElectionsOf(all, sn);
+            if (list.Count == 0) throw new ApiError(403, "You're not on the voter list of any election. Please go to the election desk.");
+            // The election the link or QR was for comes first; otherwise one they can vote in now; otherwise their receipt.
+            int.TryParse(ctx.Request.Headers[Elections.Header].FirstOrDefault(), out var asked);
+            var pick = list.FirstOrDefault(x => x.Id == asked && (x.CanVote || x.HasVoted)) ?? list.FirstOrDefault(x => x.CanVote) ?? list.FirstOrDefault(x => x.HasVoted);
+            if (pick == null)
+            {
+                var first = list.First();
+                throw new ApiError(403, list.Count == 1 ? first.Note : "None of your elections is open right now. " + string.Join(" ", list.Select(x => $"{x.Name}: {x.Note}")));
+            }
+            await SignIn(ctx, sn, pick.Id);
+            return Results.Ok(new { e = pick.Id, hasVoted = pick.HasVoted, elections = list });
         });
+
+        // Signed-in voters: every election they can vote in, and switching to another one.
+        app.MapGet("/api/voter/elections", (Elections all, ClaimsPrincipal user) => ElectionsOf(all, user.Identity!.Name!)).RequireAuthorization("voter");
+        app.MapPost("/api/voter/choose", async (ChooseReq r, Elections all, ClaimsPrincipal user, HttpContext ctx) =>
+        {
+            var sn = user.Identity!.Name!;
+            var x = ElectionsOf(all, sn).FirstOrDefault(x => x.Id == r.E) ?? throw new ApiError(403, "You're not on the voter list of that election.");
+            if (!x.CanVote && !x.HasVoted) throw new ApiError(403, x.Note);
+            await SignIn(ctx, sn, x.Id);
+            return Results.Ok(new { e = x.Id, hasVoted = x.HasVoted });
+        }).RequireAuthorization("voter");
 
         app.MapPost("/api/logout", async (HttpContext ctx) =>
         {
@@ -132,6 +145,28 @@ public static class VoterApi
             return new { voter = VoterDto(db, v), election = db.Election, v.Ticket, v.VotedAt };
         }));
     }
+
+    public record MyElection(int Id, string Name, string Election, string Status, bool HasVoted, bool CanVote, string Note, string? Banner);
+
+    /// <summary>The elections this student is on the voter list of, with whether they can vote now.</summary>
+    static List<MyElection> ElectionsOf(Elections all, string sn) => all.All.Select(o =>
+    {
+        o.Schedule.Tick();
+        return o.Store.Read(db =>
+        {
+            var v = db.Voters.FirstOrDefault(x => x.StudentNo == sn);
+            if (v == null) return null;
+            var e = db.Election;
+            var note = v.HasVoted ? "You already voted." : e.Status switch
+            {
+                "Open" => "Voting is open.",
+                "Closed" => "Voting has closed.",
+                "Scheduled" => $"Voting opens on {Schedule.Window(e).opens:MMMM d} at {Schedule.Window(e).opens:h:mm tt}.",
+                _ => "Voting has not opened yet.",
+            };
+            return new MyElection(o.Id, o.Id == 0 ? "Student Elections" : o.Name, e.Name, e.Status, v.HasVoted, !v.HasVoted && e.Status == "Open", note, db.Settings.GetValueOrDefault(SettingsApi.BannerKey));
+        });
+    }).Where(x => x != null).Select(x => x!).ToList();
 
     static object VoterDto(Db db, Voter v) => new
     {

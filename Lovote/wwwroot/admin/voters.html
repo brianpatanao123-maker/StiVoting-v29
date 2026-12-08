@@ -6,11 +6,11 @@
   <title>Voters · STI Voting Admin</title>
   <link rel="icon" href="/img/favicon-64.png">
   <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
-  <script src="/js/loader.js?v=88"></script>
-  <link rel="stylesheet" href="/css/app.css?v=88">
+  <script src="/js/loader.js?v=90"></script>
+  <link rel="stylesheet" href="/css/app.css?v=90">
 </head>
 <body>
-<script src="/js/app.js?v=88"></script>
+<script src="/js/app.js?v=90"></script>
 <script>
 const params = new URLSearchParams(location.search);
 const F = { dept: params.get("dept") || "", course: params.get("course") || "", year: Number(params.get("year")) || 0, section: "", status: "", q: params.get("q") || "", page: 1, size: 25 };
@@ -22,13 +22,13 @@ let D, searchTimer;
   $("#content").innerHTML = `
     <div class="page-head">
       <div class="grow">
-        <h1>Voters</h1>
-        <p class="muted">Every registered student by department, program and level. Add or import students, print codes, and see who has voted.</p>
+        <h1>Student Voters</h1>
+        <p class="muted">Every student on campus who could vote, with their school e-mail and one voting code for every election. Each election picks its voters from this list (Election > Who can vote). Voted shows the election open now.</p>
       </div>
       <div class="row wrap">
         <button class="btn btn-ghost" id="import">${icon("upload")} Import Excel</button>
         <button class="btn btn-ghost" id="export">${icon("download")} Export CSV</button>
-        <button class="btn btn-primary" id="add">${icon("plus")} Register voter</button>
+        <button class="btn btn-primary" id="add">${icon("plus")} Add student</button>
       </div>
     </div>
 
@@ -46,14 +46,14 @@ let D, searchTimer;
         <div style="min-width:200px" class="grow"><div class="row between small"><span class="muted">Turnout</span><b id="groupPct"></b></div><div class="bar green" style="margin-top:6px"><span id="groupBar"></span></div></div>
       </div>
       <div class="filters">
-        <label class="search"><span class="sr-only">Search</span>${icon("search")}<input class="input" id="q" placeholder="Search Voter ID or name" maxlength="80" value="${esc(F.q)}"></label>
+        <label class="search"><span class="sr-only">Search</span>${icon("search")}<input class="input" id="q" placeholder="Search Voter ID, name or e-mail" maxlength="80" value="${esc(F.q)}"></label>
         <select class="select" id="section" aria-label="Block or section"><option value="">All blocks / sections</option></select>
-        <select class="select" id="status" aria-label="Status"><option value="">All statuses</option><option value="voted">Voted</option><option value="not-voted">Not voted</option></select>
+        <select class="select" id="status" aria-label="Status"><option value="">All students</option><option value="in">In this election</option><option value="out">Not in this election</option><option value="voted">Voted</option><option value="not-voted">Not voted yet</option><option value="no-email">No e-mail</option></select>
         <select class="select" id="size" aria-label="Rows per page" style="min-width:110px"><option>25</option><option>50</option><option>100</option></select>
       </div>
       <div class="table-scroll">
         <table class="table">
-          <thead><tr><th>Voter ID</th><th>Student name</th><th>Program</th><th>Level</th><th>Block / Section</th><th>Voting code</th><th>Status</th><th class="num">Actions</th></tr></thead>
+          <thead><tr><th>Voter ID</th><th>Student name</th><th>E-mail</th><th>Program</th><th>Level</th><th>Block / Section</th><th>Voting code</th><th>Status</th><th class="num">Actions</th></tr></thead>
           <tbody id="rows">${skeleton("rows")}</tbody>
         </table>
       </div>
@@ -136,27 +136,28 @@ function render() {
   // Group header
   const courseName = F.course ? (D.courses.find((c) => c.code === F.course)?.name || F.course) : (F.dept || "All departments");
   $("#groupTitle").textContent = `${F.course || (F.dept ? F.dept : "All programs")} · ${F.year ? yearLabel(F.year) : "All levels"}`;
-  $("#groupSub").textContent = `${courseName} — ${fmtNum(D.total)} voters · ${fmtNum(D.voted)} voted · ${fmtNum(D.total - D.voted)} not voted`;
-  $("#groupPct").textContent = fmtPct(D.voted, D.total);
-  $("#groupBar").style.width = pct(D.voted, D.total) + "%";
+  $("#groupSub").textContent = `${courseName} — ${fmtNum(D.total)} students · ${fmtNum(D.inElection)} in this election · ${fmtNum(D.voted)} voted`;
+  $("#groupPct").textContent = fmtPct(D.voted, D.inElection);
+  $("#groupBar").style.width = pct(D.voted, D.inElection) + "%";
 
   // Rows, grouped by course + year
   let last = "", html = "";
   D.items.forEach((v) => {
     const g = `${v.course} · ${yearLabel(v.year)}${v.dept === "College" ? ` · Block ${v.section}` : ""}`;
-    if (g !== last) { html += `<tr class="group"><td colspan="8">${esc(g)}</td></tr>`; last = g; }
+    if (g !== last) { html += `<tr class="group"><td colspan="9">${esc(g)}</td></tr>`; last = g; }
     html += `<tr>
       <td class="mono">${esc(v.studentNo)}</td>
       <td><b style="font-weight:500">${esc(v.name)}</b></td>
+      <td class="small">${v.email ? esc(v.email) : '<span class="faint">None</span>'}</td>
       <td>${esc(v.course)}</td><td>${esc(yearLabel(v.year))}</td><td>${esc(v.section)}</td>
       <td>${showCodes && v.code ? `<span class="row" style="gap:4px"><b class="mono" style="letter-spacing:.06em">${esc(v.code)}</b><button class="icon-btn" style="width:30px;height:30px" data-copy="${esc(v.code)}" title="Copy code" aria-label="Copy code for ${esc(v.name)}">${icon("copy")}</button></span>` : showCodes ? `<span class="faint small">Not set</span>` : `<span class="faint mono">••••-••••</span>`}</td>
-      <td>${v.hasVoted ? `<span class="pill pill-green" title="${esc(fmtDateTime(v.votedAt))}"><span class="dot"></span>Voted</span>` : `<span class="pill"><span class="dot"></span>Not voted</span>`}</td>
+      <td>${!v.inElection ? '<span class="pill" title="This election\'s conditions don\'t include this student">Not in this election</span>' : v.hasVoted ? `<span class="pill pill-green" title="${esc(fmtDateTime(v.votedAt))}"><span class="dot"></span>Voted</span>` : `<span class="pill"><span class="dot"></span>Not voted</span>`}</td>
       <td class="num"><span class="menu"><button class="icon-btn" aria-label="Actions for ${esc(v.name)}" data-menu="${esc(v.studentNo)}">${icon("more")}</button></span></td></tr>`;
   });
-  $("#rows").innerHTML = html || `<tr><td colspan="8"><div class="empty">${icon("users")}<div>No voters match these filters.</div></div></td></tr>`;
+  $("#rows").innerHTML = html || `<tr><td colspan="9"><div class="empty">${icon("users")}<div>No students match these filters.</div></div></td></tr>`;
   reveal($("#content"));
   const from = D.total ? (F.page - 1) * F.size + 1 : 0, to = Math.min(D.total, F.page * F.size);
-  $("#showing").textContent = `Showing ${from}–${to} of ${fmtNum(D.total)} voters`;
+  $("#showing").textContent = `Showing ${from}–${to} of ${fmtNum(D.total)} students`;
   $("#pageNo").textContent = `${F.page} / ${Math.max(1, Math.ceil(D.total / F.size))}`;
   $("#prev").disabled = F.page <= 1; $("#next").disabled = F.page * F.size >= D.total;
   $$("[data-menu]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); openMenu(b); }));
@@ -171,8 +172,8 @@ function openMenu(btn) {
   const pop = document.createElement("div");
   pop.className = "menu-pop";
   pop.innerHTML = `<button data-a="edit">${icon("edit")} Edit details</button>
-    <button data-a="code" ${v.hasVoted ? "disabled" : ""}>${icon("key")} Issue new voting code</button>
-    <button data-a="del" class="danger">${icon("trash")} Remove voter</button>`;
+    <button data-a="code">${icon("key")} Issue new voting code</button>
+    <button data-a="del" class="danger">${icon("trash")} Remove student</button>`;
   btn.parentElement.appendChild(pop);
   // Open upward near the bottom of the scroll area so it never gets cut off
   const r = btn.getBoundingClientRect(), box = $(".table-scroll").getBoundingClientRect();
@@ -192,17 +193,18 @@ async function voterForm(v) {
   try { L = await lookups(); } catch (e) { return toast(e.message, "error"); }
   const opt = (list, val) => list.map(([k, l]) => `<option value="${esc(k)}" ${String(k) === String(val) ? "selected" : ""}>${esc(l)}</option>`).join("");
   openModal({
-    title: edit ? "Edit voter" : "Register an eligible voter",
-    body: `<p class="small muted" style="margin-bottom:14px">${edit ? "Update the student's details." : "Verify enrollment before adding a student. New voters start as Not voted."}</p>
+    title: edit ? "Edit student" : "Add a student",
+    body: `<p class="small muted" style="margin-bottom:14px">${edit ? "Update the student's details. Elections follow changes to program, level and section." : "Verify enrollment before adding a student. They join every election whose conditions they fit."}</p>
       <form id="vf" class="form-grid">
         <div class="field span-2"><label>Voter ID ${edit ? "" : '<span class="faint">(optional)</span>'}</label><input class="input mono" name="studentNo" maxlength="11" inputmode="numeric" value="${esc(v?.studentNo || "")}" ${edit ? "disabled" : ""} placeholder="Leave blank to generate one (02000…)">${edit ? "" : '<span class="hint">Or type the student\'s 11-digit student number.</span>'}</div>
-        <div class="field span-2"><label>Full name</label><input class="input" name="name" value="${esc(v?.name || "")}" placeholder="Student's full name" required></div>
+        <div class="field span-2"><label>Full name</label><input class="input" name="name" value="${esc(v?.name || "")}" placeholder="SURNAME, Given names" required></div>
+        <div class="field span-2"><label>School e-mail <span class="faint">(optional)</span></label><input class="input" name="email" type="email" maxlength="254" value="${esc(v?.email || "")}" placeholder="Leave blank to make it from the name and number (surname.number@legazpi.sti.edu.ph)"><span class="hint">The voting link is sent here.</span></div>
         <div class="field span-2"><label for="vf-course">Program</label><select class="select" id="vf-course" name="course" required>${D.depts.map((d) => `<optgroup label="${esc(d)}">${opt(D.courses.filter((c) => c.dept === d).map((c) => [c.code, `${c.code} — ${c.name}`]), v?.course || F.course || D.courses.find((c) => !F.dept || c.dept === F.dept).code)}</optgroup>`).join("")}</select></div>
         <div class="field"><label>Level</label><select class="select" name="year"></select></div>
         ${sectionFieldHtml(v?.section)}
         ${edit ? "" : `<div class="field span-2"><label>Voting code <span class="faint">(optional)</span></label><input class="input mono" name="code" placeholder="Leave blank to generate one"><span class="hint">Share it privately with the student. You can view it later with Show codes.</span></div>`}
       </form>`,
-    foot: `<button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary" id="save">${edit ? "Save changes" : "Register voter"}</button>`,
+    foot: `<button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary" id="save">${edit ? "Save changes" : "Add student"}</button>`,
     onMount: (el, close) => {
       const sn = $("[name=studentNo]", el); sn.oninput = () => (sn.value = sn.value.replace(/\D/g, ""));
       const courseSel = $("[name=course]", el), yearSel = $("[name=year]", el);
@@ -221,8 +223,8 @@ async function voterForm(v) {
         if (!edit && body.studentNo && !/^\d{11}$/.test(body.studentNo)) return toast("The Voter ID must be 11 digits (or leave it blank).", "error");
         if (!sectionValid(el)) return;
         try {
-          if (edit) { await api(`/api/admin/voters/${v.studentNo}`, { method: "PUT", body }); close(); toast("Voter updated.", "ok"); }
-          else { const r = await api("/api/admin/voters", { body }); close(); if (r.alreadyVoted) toast("This student already voted before being removed, so they were added back as Voted.", "ok"); else showCode(body.name, r.code, r.studentNo); }
+          if (edit) { await api(`/api/admin/voters/${v.studentNo}`, { method: "PUT", body }); close(); toast("Student updated.", "ok"); }
+          else { const r = await api("/api/admin/voters", { body }); close(); showCode(body.name, r.code, r.studentNo); }
           load();
         } catch (e) { toast(e.message, "error"); }
       };
@@ -242,20 +244,16 @@ function showCode(name, code, id) {
 }
 
 async function resetCode(v) {
-  if (!(await confirmModal("Issue a new voting code?", `The current code for <b>${esc(v.name)}</b> will stop working immediately.`, "Issue new code"))) return;
+  if (!(await confirmModal("Issue a new voting code?", `The current code for <b>${esc(v.name)}</b> stops working right away, in every election, and links already e-mailed to them stop working too. Resend their link afterwards.`, "Issue new code"))) return;
   try { const r = await api(`/api/admin/voters/${v.studentNo}/reset-code`, { method: "POST" }); showCode(v.name, r.code); }
   catch (e) { toast(e.message, "error"); }
 }
 
 async function removeVoter(v) {
-  const msg = v.hasVoted
-    ? `<b>${esc(v.name)}</b> (${esc(v.studentNo)}) <b>already voted</b>.<br><br>
-       Removing them takes them off the register and turnout, but <b>their vote stays in the results</b>,
-       because ballots are secret and can't be traced to a student.<br><br>
-       If you register this Voter ID again, it comes back as <b>Voted</b>, so they can't vote twice.`
-    : `<b>${esc(v.name)}</b> (${esc(v.studentNo)}) will be removed from the register.`;
-  if (!(await confirmModal(v.hasVoted ? "Remove a student who already voted?" : "Remove voter?", msg, "Remove", true))) return;
-  try { await api(`/api/admin/voters/${v.studentNo}`, { method: "DELETE" }); toast("Voter removed.", "ok"); load(); }
+  const msg = `<b>${esc(v.name)}</b> (${esc(v.studentNo)}) will be removed from Student Voters and from every election where they haven't voted yet.
+    Ballots they already cast stay counted, because ballots are secret and can't be traced to a student.`;
+  if (!(await confirmModal("Remove student?", msg, "Remove", true))) return;
+  try { await api(`/api/admin/voters/${v.studentNo}`, { method: "DELETE" }); toast("Student removed.", "ok"); load(); }
   catch (e) { toast(e.message, "error"); }
 }
 
@@ -263,11 +261,11 @@ async function removeVoter(v) {
 function importVoters() {
   let file = null, checked = null;
   openModal({
-    title: "Import voters from Excel",
+    title: "Import students from Excel",
     wide: true,
     body: `<div id="imp">
       <ol class="small muted" style="margin:0 0 14px 18px;padding:0;line-height:1.8">
-        <li>Use a class list like the registrar's (<b>NAME, PROGRAM, LEVEL</b> — e.g. level <b>1Y1</b> or <b>12</b>), or the template. <b>Voter ID</b>, <b>Block/Section</b> and <b>Voting Code</b> columns are optional. College level <b>1Y1</b> becomes block <b>A-101</b> (1st year, 1st sem).</li>
+        <li>Use a class list like the registrar's (<b>NAME, PROGRAM, LEVEL</b> — e.g. level <b>1Y1</b> or <b>12</b>), or the template. <b>Voter ID</b>, <b>Block/Section</b>, <b>E-mail</b> and <b>Voting Code</b> columns are optional; a blank e-mail is made from the surname and number. College level <b>1Y1</b> becomes block <b>A-101</b> (1st year, 1st sem).</li>
         <li>Students without a Voter ID get a new one. Nothing is saved until you confirm.</li>
       </ol>
       <a class="btn btn-ghost btn-sm" href="/templates/voter-import-template.xlsx" download>${icon("download")} Download Excel template</a>
@@ -277,7 +275,7 @@ function importVoters() {
         <span class="small faint">.xlsx, .xls or .csv · up to 10 MB</span>
         <input type="file" id="file" accept=".xlsx,.xlsm,.xls,.csv" class="sr-only">
       </label>
-      <label class="row small" style="margin-top:12px;cursor:pointer"><input type="checkbox" id="upd" style="accent-color:var(--blue);width:16px;height:16px"> Update existing students' details (only those who haven't voted)</label>
+      <label class="row small" style="margin-top:12px;cursor:pointer"><input type="checkbox" id="upd" style="accent-color:var(--blue);width:16px;height:16px"> Update existing students' details (and their e-mail, if the file has one)</label>
       <div id="result" style="margin-top:16px"></div>
     </div>`,
     foot: `<button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary" id="go" disabled>Check file</button>`,

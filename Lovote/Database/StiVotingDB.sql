@@ -113,6 +113,28 @@ GO
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_Voters_TicketNo')
     CREATE UNIQUE INDEX UX_Voters_TicketNo ON dbo.Voters (TicketNo) WHERE TicketNo IS NOT NULL;
 GO
+-- When this election's voting link was last e-mailed to the student (Dec 2026).
+IF COL_LENGTH(N'dbo.Voters', N'LinkSentAt') IS NULL
+    ALTER TABLE dbo.Voters ADD LinkSentAt DATETIME2(0) NULL;
+GO
+
+/* ---------- Student Voters: the whole campus (Dec 2026) ----------
+   Every student who could vote, with their school e-mail and ONE voting code for every election.
+   Each election's Voters table above lists the students its conditions pick from here, and records
+   whether they voted in that election. LoVote fills this table from Voters on its first start. */
+IF OBJECT_ID(N'dbo.Students', N'U') IS NULL
+CREATE TABLE dbo.Students (
+    VoterId       CHAR(11)      NOT NULL CONSTRAINT PK_Students PRIMARY KEY,   -- 02000 + the 6-digit LRN
+    FullName      NVARCHAR(150) NOT NULL,
+    CourseCode    NVARCHAR(10)  NOT NULL CONSTRAINT FK_Students_Courses REFERENCES dbo.Courses (CourseCode),
+    Department    NVARCHAR(30)  NOT NULL,
+    YearLevel     INT           NOT NULL,
+    Section       NVARCHAR(10)  NOT NULL,
+    Email         NVARCHAR(254) NULL,       -- school e-mail, e.g. codillo.410164@legazpi.sti.edu.ph
+    CodeHash      NVARCHAR(200) NOT NULL,   -- voting code, hashed (PBKDF2) — used to sign in
+    CodeEncrypted NVARCHAR(MAX) NULL        -- voting code, encrypted — for the admin and the e-mailed link
+);
+GO
 
 /* ---------- Vote totals (secret ballot: no voter is stored with a vote) ---------- */
 IF OBJECT_ID(N'dbo.VoteTallies', N'U') IS NULL

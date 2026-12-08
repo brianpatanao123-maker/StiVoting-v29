@@ -6,8 +6,8 @@
   <title>Sign in to vote · STI Voting</title>
   <link rel="icon" href="/img/favicon-64.png">
   <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
-  <script src="/js/loader.js?v=88"></script>
-  <link rel="stylesheet" href="/css/app.css?v=88">
+  <script src="/js/loader.js?v=90"></script>
+  <link rel="stylesheet" href="/css/app.css?v=90">
 </head>
 <body class="front">
   <div class="anim-bg" aria-hidden="true"><i></i><i></i><i></i><b></b><b></b></div>
@@ -50,7 +50,7 @@
                 <input class="input mono" id="sn" name="studentNo" inputmode="numeric" autocomplete="username" maxlength="11" value="02000" placeholder="02000" required pattern="\d{11}" aria-describedby="snHint">
                 <span class="icon-btn" aria-hidden="true" id="snIco"></span>
               </div>
-              <span class="hint" id="snHint">Starts with 02000 — type the rest of your 11-digit Voter ID.</span>
+              <span class="hint" id="snHint">Starts with 02000, then your 6-digit LRN.</span>
             </div>
             <div class="field">
               <label for="code">Voting code</label>
@@ -74,7 +74,7 @@
 
 <script src="/vendor/gsap.min.js"></script>
 <script src="/vendor/lenis.min.js"></script>
-<script src="/js/app.js?v=88"></script>
+<script src="/js/app.js?v=90"></script>
 <script>
   $("#brand").href = HOME;
   $("#brand").innerHTML = brand("Student Electoral Commission");
@@ -100,6 +100,18 @@
   snIn.addEventListener("focus", () => setTimeout(() => snIn.setSelectionRange(snIn.value.length, snIn.value.length), 0));
   // Voting code: capitals, letters, numbers and a dash only.
   code.addEventListener("input", () => { code.value = code.value.toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 20); });
+  // A personal link from the e-mail carries the Voter ID and code after "#" (never sent to the server):
+  // fill them in, then take them out of the address bar so they don't stay on a shared computer.
+  {
+    const h = new URLSearchParams(location.hash.slice(1));
+    if (h.get("id") && h.get("code")) {
+      snIn.value = h.get("id").replace(/\D/g, "").slice(0, 11);
+      code.value = h.get("code").toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 20);
+      history.replaceState(null, "", location.pathname + location.search);
+      $("#login").insertAdjacentHTML("afterbegin", `<div class="alert alert-info">${icon("check")}<span>Your Voter ID and voting code are filled in. Tap <b>Sign in to vote</b>.</span></div>`);
+      $("#go").focus();
+    }
+  }
 
   // Banner and tagline come from Settings → Appearance.
   Site.load().then((s) => {
@@ -128,16 +140,20 @@
     ev.preventDefault();
     $("#err").classList.add("hidden");
     const sn = snIn.value.trim(), c = code.value.trim();
-    if (!/^\d{11}$/.test(sn)) { snIn.focus(); return showErr("Enter your full 11-digit Voter ID."); }
+    if (!/^(\d{6}|\d{11})$/.test(sn)) { snIn.focus(); return showErr("Enter 02000 and your 6-digit LRN (11 digits in all)."); }
     if (c.length < 6) { code.focus(); return showErr("Enter your voting code (at least 6 characters)."); }
     const done = busy($("#go"), "Signing in");
     try {
       const r = await api("/api/voter/login", { body: { studentNo: sn, code: c } });
       sessionStorage.removeItem("sti-ballot");
       document.activeElement?.blur();   // closes the phone keyboard, so the check mark is in view
-      successVeil($(".signin-card"), "Verified", r.hasVoted ? "You already voted. Opening your receipt…" : "Opening your ballot…", () => {
+      // One code for every election: more than one open for this student → they choose.
+      // (r.e and r.elections come from the new server; an older one still running answers without them.)
+      try { if (r.e != null) sessionStorage.setItem("sti-e", String(r.e)); } catch {}
+      const many = (r.elections || []).filter((x) => x.canVote).length > 1;
+      successVeil($(".signin-card"), "Verified", many ? "Opening your elections…" : r.hasVoted ? "You already voted. Opening your receipt…" : "Opening your ballot…", () => {
         window.StiLoader?.next();
-        location.href = r.hasVoted ? "/receipt.html" : "/ballot.html";
+        location.href = many ? "/elections.html" : r.hasVoted ? "/receipt.html" : "/ballot.html";
       });
       $(".success-veil svg").scrollIntoView({ block: "center" });
     } catch (e) { showErr(e.message); done(); }

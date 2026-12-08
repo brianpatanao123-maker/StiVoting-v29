@@ -82,14 +82,15 @@ public static class Seed
         foreach (var r in rows.OrderBy(r => courseOrder[r.Course]).ThenBy(r => r.Year).ThenBy(r => r.Section).ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase))
         {
             if (!seen.Add(r.NameKey)) continue; // same student in two files
-            db.Voters.Add(new Voter
+            db.Students.Add(new Voter
             {
                 StudentNo = r.StudentNo ?? Rules.NextVoterId(db, r.Dept),
-                Name = r.Name, Course = r.Course, Dept = r.Dept, Year = r.Year, Section = r.Section,
+                Name = r.Name, Course = r.Course, Dept = r.Dept, Year = r.Year, Section = r.Section, Email = r.Email ?? Roll.SchoolEmail(r.Name, r.StudentNo ?? ""),
                 // Codes are generated at startup (CodeVault.EnsureCodes), so the admin can view them.
             });
         }
-        Console.WriteLine($"[seed] Registered {db.Voters.Count} voters.");
+        foreach (var s in db.Students.Where(s => string.IsNullOrEmpty(s.Email))) s.Email = Roll.SchoolEmail(s.Name, s.StudentNo);
+        Console.WriteLine($"[seed] Registered {db.Students.Count} students. Each election picks its voters from them.");
         return db;
     }
 }

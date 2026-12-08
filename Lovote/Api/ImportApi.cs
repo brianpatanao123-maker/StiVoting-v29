@@ -14,7 +14,7 @@ public static class ImportApi
 {
     public static void MapImportApi(this WebApplication app)
     {
-        app.MapPost("/api/admin/voters/import", async (HttpRequest req, Store store, CodeVault vault, bool? dryRun, bool? update) =>
+        app.MapPost("/api/admin/voters/import", async (HttpRequest req, Council store, Elections all, CodeVault vault, bool? dryRun, bool? update) =>
         {
             var form = await req.ReadFormAsync();
             var file = form.Files.FirstOrDefault() ?? throw new ApiError(400, "Choose an Excel or CSV file to import.");
@@ -34,8 +34,8 @@ public static class ImportApi
 
             // Compare against the register.
             var (byId, byName) = store.Read(db => (
-                db.Voters.ToDictionary(v => v.StudentNo, v => v.HasVoted),
-                db.Voters.GroupBy(v => Roster.Key(v.Name, v.Course)).ToDictionary(g => g.Key, g => (g.First().StudentNo, g.First().HasVoted))));
+                db.Students.ToDictionary(v => v.StudentNo, v => false),
+                db.Students.GroupBy(v => Roster.Key(v.Name, v.Course)).ToDictionary(g => g.Key, g => (g.First().StudentNo, HasVoted: false))));
             var toAdd = new List<Roster.Row>();
             var toUpdate = new List<(Roster.Row row, string id)>();
             int unchanged = 0;
@@ -83,8 +83,8 @@ public static class ImportApi
             var result = store.Write(db =>
             {
                 int added = 0, updated = 0;
-                var ids = db.Voters.ToDictionary(v => v.StudentNo);
-                var names = db.Voters.GroupBy(v => Roster.Key(v.Name, v.Course)).ToDictionary(g => g.Key, g => g.First());
+                var ids = db.Students.ToDictionary(v => v.StudentNo);
+                var names = db.Students.GroupBy(v => Roster.Key(v.Name, v.Course)).ToDictionary(g => g.Key, g => g.First());
                 foreach (var (r, hash, enc) in prepared)
                 {
                     if (r.StudentNo != null ? ids.ContainsKey(r.StudentNo) : names.ContainsKey(r.NameKey)) continue; // registered meanwhile
@@ -93,20 +93,22 @@ public static class ImportApi
                         StudentNo = r.StudentNo ?? Rules.NextVoterId(db, r.Dept),
                         Name = r.Name, Course = r.Course, Dept = r.Dept, Year = r.Year, Section = r.Section, CodeHash = hash, CodeEnc = enc
                     };
-                    Rules.RestorePriorVote(db, v);
-                    db.Voters.Add(v);
+                    v.Email = r.Email ?? Roll.SchoolEmail(v.Name, v.StudentNo);
+                    db.Students.Add(v);
                     ids[v.StudentNo] = v; names[r.NameKey] = v;
                     added++;
                 }
                 foreach (var (r, id) in toUpdate)
                 {
-                    if (!ids.TryGetValue(id, out var v) || v.HasVoted) continue;
+                    if (!ids.TryGetValue(id, out var v)) continue;
                     v.Name = r.Name; v.Course = r.Course; v.Dept = r.Dept; v.Year = r.Year; v.Section = r.Section;
+                    if (r.Email != null) v.Email = r.Email;
                     if (updCodes.TryGetValue(id, out var c)) { v.CodeHash = c.hash; v.CodeEnc = c.enc; }
                     updated++;
                 }
                 return new { added, updated };
             });
+            all.SyncAll();   // new students join the elections whose conditions they fit
 
             return Results.Ok(new { result.added, result.updated, skipped = unchanged, errors = problems.Count });
         }).RequireAuthorization("admin");

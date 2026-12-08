@@ -88,6 +88,7 @@ builder.Services.AddScoped(sp => sp.GetRequiredService<Organization>().Schedule)
 builder.Services.AddSingleton(new Tokens(connect));
 builder.Services.AddSingleton<AppConfig>();
 builder.Services.AddSingleton<Mailer>();
+builder.Services.AddSingleton<LinkSender>();
 builder.Services.AddHostedService<ScheduleLoop>();
 
 // Encryption keys for viewable voting codes (and sign-in cookies) — kept in SQL Server too.
@@ -129,7 +130,8 @@ var app = builder.Build();
 app.Services.GetRequiredService<AppConfig>();   // applies the saved security settings
 
 // Make sure every voter has a code the admin can view.
-foreach (var o in elections.All) app.Services.GetRequiredService<CodeVault>().EnsureCodes(o.Store);
+app.Services.GetRequiredService<CodeVault>().EnsureCodes(store);   // codes live on the campus list
+elections.SyncAll();   // each election's voters, picked from the campus list by its conditions
 
 // Security headers on every response: no framing by other sites, no MIME guessing,
 // scripts and styles only from this server.
@@ -246,6 +248,7 @@ app.MapAdminToolsApi();
 app.MapProfileApi();
 app.MapImportApi();
 app.MapClubsApi();
+app.MapRollApi();
 
 // Show the addresses other computers should open.
 app.Lifetime.ApplicationStarted.Register(() =>

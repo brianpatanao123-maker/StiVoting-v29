@@ -30,7 +30,7 @@ public class Store
     {
         _connect = connect;
         _s = schema;   // an organization's tables (org1…); admin accounts exist only in dbo
-        _tables = schema == "dbo" ? Tables : Tables.Where(t => t.Name != "Admins").ToArray();
+        _tables = schema == "dbo" ? Tables : Tables.Where(t => t.Name is not ("Admins" or "Students")).ToArray();   // admins and the campus list exist only in dbo
         lock (_lock)
         {
             var (db, hasData) = Load();
@@ -56,6 +56,14 @@ public class Store
                     Console.WriteLine("[sql] Database updated to the latest rules.");
                 }
                 Console.WriteLine($"[sql] Loaded from SQL Server: {_db.Voters.Count} voters, {_db.Votes.Count} votes recorded.");
+            }
+            // Campus list (Dec 2026): starts as a copy of the council's voter register, codes included.
+            if (_s == "dbo" && _db.Students.Count == 0 && _db.Voters.Count > 0)
+            {
+                foreach (var v in _db.Voters)
+                    _db.Students.Add(new Voter { StudentNo = v.StudentNo, Name = v.Name, Course = v.Course, Dept = v.Dept, Year = v.Year, Section = v.Section, CodeHash = v.CodeHash, CodeEnc = v.CodeEnc, Email = Roll.SchoolEmail(v.Name, v.StudentNo) });
+                Persist();
+                Console.WriteLine($"[sql] Campus student list created from the voter register: {_db.Students.Count} students.");
             }
             // There must always be one active Owner who can approve other admins.
             if (!_db.Admins.Any(a => a.IsOwner && a.Status == "Active") && _db.Admins.Count > 0)
@@ -140,8 +148,11 @@ public class Store
             new[] { "CandidateId", "CandidateName", "PositionId", "PartylistId", "CourseCode", "YearLevel", "Section", "PhotoUrl", "Platform" }, 1,
             db => db.Candidates.Select(c => new object?[] { c.Id, c.Name, c.PositionId, c.PartylistId, c.Course, c.Year, c.Section, c.Photo, c.Platform })),
         new("Voters",
-            new[] { "VoterId", "FullName", "CourseCode", "Department", "YearLevel", "Section", "CodeHash", "CodeEncrypted", "HasVoted", "VotedAt", "TicketNo" }, 1,
-            db => db.Voters.Select(v => new object?[] { v.StudentNo, v.Name, v.Course, v.Dept, v.Year, v.Section, v.CodeHash, v.CodeEnc, v.HasVoted, v.VotedAt, v.Ticket })),
+            new[] { "VoterId", "FullName", "CourseCode", "Department", "YearLevel", "Section", "CodeHash", "CodeEncrypted", "HasVoted", "VotedAt", "TicketNo", "LinkSentAt" }, 1,
+            db => db.Voters.Select(v => new object?[] { v.StudentNo, v.Name, v.Course, v.Dept, v.Year, v.Section, v.CodeHash, v.CodeEnc, v.HasVoted, v.VotedAt, v.Ticket, v.LinkSentAt })),
+        new("Students",
+            new[] { "VoterId", "FullName", "CourseCode", "Department", "YearLevel", "Section", "Email", "CodeHash", "CodeEncrypted" }, 1,
+            db => db.Students.Select(v => new object?[] { v.StudentNo, v.Name, v.Course, v.Dept, v.Year, v.Section, v.Email, v.CodeHash, v.CodeEnc })),
         new("VoteTallies",
             new[] { "PositionId", "CandidateId", "VoteCount" }, 2,
             db => db.Votes.GroupBy(v => (v.PositionId, v.CandidateId)).Select(g => new object?[] { g.Key.PositionId, g.Key.CandidateId, g.Count() })),
@@ -191,7 +202,7 @@ public class Store
     /// <summary>First data of a new organization, inside the transaction that creates its tables.</summary>
     internal static void Fill(DbConnection conn, DbTransaction tx, string schema, Db db)
     {
-        foreach (var t in Tables.Where(t => t.Name != "Admins"))
+        foreach (var t in Tables.Where(t => t.Name is not ("Admins" or "Students")))
             foreach (var row in t.Rows(db)) Exec(conn, tx, InsertSql(t, schema), row);
     }
 
@@ -269,6 +280,9 @@ public class Store
         if (_s == "dbo") CheckSchema(conn);
         // Positions with more than one winner (added Nov 2026): add the column to older databases.
         if (_s == "dbo") Exec(conn, null, "IF COL_LENGTH('dbo.Positions', 'Seats') IS NULL ALTER TABLE dbo.Positions ADD Seats INT NOT NULL CONSTRAINT DF_Positions_Seats DEFAULT 1", Array.Empty<object?>());
+        // Campus list and e-mailed voting links (Dec 2026): add them to older databases. Nothing existing changes.
+        Exec(conn, null, $"IF COL_LENGTH('{_s}.Voters', 'LinkSentAt') IS NULL ALTER TABLE {_s}.Voters ADD LinkSentAt DATETIME2(0) NULL", Array.Empty<object?>());
+        if (_s == "dbo") Exec(conn, null, StudentsDdl, Array.Empty<object?>());
         Query(conn, $"SELECT ElectionName, SchoolYear, Campus, ElectionDate, VotingOpens, VotingCloses, VotingStatus, SchemaVersion, NextId, NextTicket, ElectionRunId, CreatedAt, ClosedAt FROM {_s}.ElectionSettings WHERE SettingsId = 1", r =>
         {
             hasSettings = true;
@@ -294,12 +308,14 @@ public class Store
             db.Positions.Add(new Position { Id = Int(r, 0), Name = Str(r, 1), Type = Str(r, 2), Order = Int(r, 3), Dept = StrN(r, 4), Course = StrN(r, 5), Year = IntN(r, 6), Seats = Int(r, 7) }));
         Query(conn, $"SELECT CandidateId, CandidateName, PositionId, PartylistId, CourseCode, YearLevel, Section, PhotoUrl, Platform FROM {_s}.Candidates ORDER BY CandidateId", r =>
             db.Candidates.Add(new Candidate { Id = Int(r, 0), Name = Str(r, 1), PositionId = Int(r, 2), PartylistId = IntN(r, 3), Course = Str(r, 4), Year = Int(r, 5), Section = Str(r, 6), Photo = StrN(r, 7), Platform = Str(r, 8) }));
-        Query(conn, $"SELECT VoterId, FullName, CourseCode, Department, YearLevel, Section, CodeHash, CodeEncrypted, HasVoted, VotedAt, TicketNo FROM {_s}.Voters", r =>
+        Query(conn, $"SELECT VoterId, FullName, CourseCode, Department, YearLevel, Section, CodeHash, CodeEncrypted, HasVoted, VotedAt, TicketNo, LinkSentAt FROM {_s}.Voters", r =>
             db.Voters.Add(new Voter
             {
                 StudentNo = Str(r, 0).Trim(), Name = Str(r, 1), Course = Str(r, 2), Dept = Str(r, 3), Year = Int(r, 4), Section = Str(r, 5),
-                CodeHash = Str(r, 6), CodeEnc = StrN(r, 7), HasVoted = Convert.ToBoolean(r.GetValue(8), CultureInfo.InvariantCulture), VotedAt = Utc(r.GetValue(9)), Ticket = StrN(r, 10),
+                CodeHash = Str(r, 6), CodeEnc = StrN(r, 7), HasVoted = Convert.ToBoolean(r.GetValue(8), CultureInfo.InvariantCulture), VotedAt = Utc(r.GetValue(9)), Ticket = StrN(r, 10), LinkSentAt = Utc(r.GetValue(11)),
             }));
+        if (_s == "dbo") Query(conn, "SELECT VoterId, FullName, CourseCode, Department, YearLevel, Section, Email, CodeHash, CodeEncrypted FROM dbo.Students", r =>
+            db.Students.Add(new Voter { StudentNo = Str(r, 0).Trim(), Name = Str(r, 1), Course = Str(r, 2), Dept = Str(r, 3), Year = Int(r, 4), Section = Str(r, 5), Email = StrN(r, 6), CodeHash = Str(r, 7), CodeEnc = StrN(r, 8) }));
         Query(conn, $"SELECT PositionId, CandidateId, VoteCount FROM {_s}.VoteTallies", r =>
         {
             int pos = Int(r, 0), n = Int(r, 2); int? cand = IntN(r, 1);
@@ -318,6 +334,12 @@ public class Store
         db.Election.Days = (db.Settings.GetValueOrDefault(Schedule.DaysKey) ?? db.Election.Date).Split(',').ToList();
         return (db, true);
     }
+
+    internal const string StudentsDdl = @"IF OBJECT_ID('dbo.Students', 'U') IS NULL CREATE TABLE dbo.Students (
+        VoterId CHAR(11) NOT NULL CONSTRAINT PK_Students PRIMARY KEY, FullName NVARCHAR(150) NOT NULL,
+        CourseCode NVARCHAR(10) NOT NULL CONSTRAINT FK_Students_Courses REFERENCES dbo.Courses (CourseCode),
+        Department NVARCHAR(30) NOT NULL, YearLevel INT NOT NULL, Section NVARCHAR(10) NOT NULL, Email NVARCHAR(254) NULL,
+        CodeHash NVARCHAR(200) NOT NULL, CodeEncrypted NVARCHAR(MAX) NULL)";
 
     /// <summary>Stops with a clear message when the database hasn't been upgraded for this version of the app.</summary>
     static void CheckSchema(DbConnection conn)

@@ -6,12 +6,12 @@
   <title>Dashboard · STI Voting Admin</title>
   <link rel="icon" href="/img/favicon-64.png">
   <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
-  <script src="/js/loader.js?v=88"></script>
-  <link rel="stylesheet" href="/css/app.css?v=88">
+  <script src="/js/loader.js?v=90"></script>
+  <link rel="stylesheet" href="/css/app.css?v=90">
 </head>
 <body>
 <script src="/vendor/gsap.min.js"></script>
-<script src="/js/app.js?v=88"></script>
+<script src="/js/app.js?v=90"></script>
 <script>
 let ME, O, H = [];
 
@@ -62,7 +62,7 @@ function render() {
     ["People", [
       ["users", "Voters & codes", "Register and print codes", "/admin/voters.html", fmtNum(O.eligible), "/admin/voters.html?add=1"],
       ["upload", "Import voters", "From Excel or CSV", "/admin/voters.html?add=import", ""],
-      ["flag", "Links", "Every election and its voter links", "/admin/organizations.html", ""],
+      ["flag", "Elections", "Every election and its voter links", "/admin/organizations.html", ""],
       ["shield", "Admins", "Approve and manage access", "/admin/settings.html#admins", ME.pendingAdmins ? `<span class="app-alert">${ME.pendingAdmins} waiting</span>` : ""],
     ]],
     ["Records & system", [

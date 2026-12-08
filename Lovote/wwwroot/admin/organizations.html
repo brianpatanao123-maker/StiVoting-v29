@@ -3,18 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Links · STI Voting Admin</title>
+  <title>Elections · STI Voting Admin</title>
   <link rel="icon" href="/img/favicon-64.png">
   <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
-  <script src="/js/loader.js?v=88"></script>
-  <link rel="stylesheet" href="/css/app.css?v=88">
+  <script src="/js/loader.js?v=90"></script>
+  <link rel="stylesheet" href="/css/app.css?v=90">
 </head>
 <body>
-<script src="/js/app.js?v=88"></script>
+<script src="/js/app.js?v=90"></script>
 <script>
 let ME, LIST = [], LINKS = [];
 (async function () {
-  ME = await adminShell("clubs", "Links");
+  ME = await adminShell("clubs", "Elections");
   if (!ME) return;
   await load();
 })();
@@ -48,12 +48,14 @@ async function load() {
   catch (e) { toast(e.message, "error"); return; }
   $("#content").innerHTML = `
     <div class="page-head">
-      <div class="grow"><h1>Links</h1><p class="muted">Every election in the system and the links voters open. Each has its own voters, positions, candidates, codes and results.</p></div>
+      <div class="grow"><h1>Elections</h1><p class="muted">Every election in the system and the links voters open. Click an election to switch to it. Each has its own voters, positions, candidates, codes and results.</p></div>
     </div>
     <div class="org-grid">${LIST.map((o) => {
       const now = String(o.id) === ORG;
-      return `<section class="card${now ? " now" : ""}">
-        <div class="row between"><h3>${esc(o.name)}</h3>${statusPill(o.election.status)}</div>
+      const pick = !now && ME.isOwner;
+      return `<section class="card${now ? " now" : ""}${pick ? " org-pick" : ""}"${pick ? ` data-switch="${o.id}"` : ""}>
+        ${o.banner ? `<div class="org-banner" style="background-image:url('${esc(o.banner)}')"></div>` : ""}
+        <div class="row between"><h3>${pick ? `<button class="org-switch" type="button" data-open="${o.id}" title="Switch to ${esc(o.name)}">${esc(o.name)}</button>` : esc(o.name)}</h3>${statusPill(o.election.status)}</div>
         <div><b>${esc(o.election.name)}</b><p class="small muted">${esc(o.election.schoolYear)} · ${esc(fmtDays(o.election))} · ${esc(fmtTime(o.election.opens))} – ${esc(fmtTime(o.election.closes))}</p></div>
         ${o.details ? `<p class="small">${esc(o.details)}</p>` : ""}
         <p class="small muted">${fmtNum(o.positions)} positions · ${fmtNum(o.candidates)} candidates · ${fmtNum(o.voted)} of ${fmtNum(o.voters)} voted</p>
@@ -63,11 +65,13 @@ async function load() {
             <div class="small" style="min-width:0"><span class="muted">Voters open (${esc(m.network)}):</span>${copyRow(u(m))}
             ${more.length ? `<details><summary class="muted">Other networks (${more.length})</summary>${more.map((l) => `<span class="muted">${esc(l.network)}</span>${copyRow(u(l))}`).join("")}</details>` : ""}</div></div>`; })()
           : '<div class="small"><span class="muted">Voters open:</span> <span class="muted">no network connected</span></div>'}
-        <div class="row wrap foot">${now ? '<span class="pill pill-blue">You are here</span>' : ME.isOwner ? `<button class="btn btn-primary btn-sm" data-open="${o.id}">Open</button>` : ""}
+        <div class="row wrap foot">${now ? '<span class="pill pill-blue">You are here</span>' : pick ? `<span class="small muted org-hint">${icon("arrow")} Click to switch</span>` : ""}
           ${ME.isOwner && o.id ? `<button class="btn btn-ghost btn-sm" data-del="${o.id}">Delete</button>` : ""}</div>
       </section>`;
     }).join("")}</div>`;
   $$("[data-open]").forEach((b) => (b.onclick = () => openElection(b.dataset.open)));
+  // The whole card switches to that election; its own buttons and links keep doing their job.
+  $$("[data-switch]").forEach((c) => c.addEventListener("click", (ev) => { if (!ev.target.closest("button, a, input, details, summary") && !getSelection().toString()) openElection(c.dataset.switch); }));
   $$("[data-qr]").forEach((b) => (b.onclick = () => showQr(b.dataset.qr, b.dataset.name)));
   $$("[data-copy]").forEach((b) => (b.onclick = async () => {
     try { await navigator.clipboard.writeText(b.dataset.copy); toast("Link copied.", "ok"); }

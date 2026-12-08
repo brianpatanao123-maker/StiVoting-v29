@@ -18,6 +18,12 @@ public class Db
     /// traced back), so if they are registered again they come back as "Voted" and can't vote twice.
     /// </summary>
     public List<RemovedVoter> RemovedVoted { get; set; } = new();
+    /// <summary>
+    /// The whole campus (council database only): every student who could vote, with their e-mail and
+    /// their one voting code for every election. Each election's Voters list is picked from these by
+    /// the election's conditions (see Roll), and records who voted in that election.
+    /// </summary>
+    public List<Voter> Students { get; set; } = new();
     public int NextId { get; set; } = 1000;
     public int NextTicket { get; set; } = 1;
     /// <summary>App settings (table AppSettings): theme colors, presentation options, banner…</summary>
@@ -108,6 +114,10 @@ public class Voter
     public bool HasVoted { get; set; }
     public DateTime? VotedAt { get; set; }
     public string? Ticket { get; set; }
+    /// <summary>Campus list only: the school e-mail the voting link is sent to.</summary>
+    public string? Email { get; set; }
+    /// <summary>Election voter lists only: when this election's voting link was last e-mailed.</summary>
+    public DateTime? LinkSentAt { get; set; }
 }
 
 public class RemovedVoter
@@ -240,7 +250,7 @@ public static class Rules
     public static string NextVoterId(Db db, string dept)
     {
         var prefix = dept == BasicEd ? "020002" : "020001";
-        var taken = db.Voters.Select(v => v.StudentNo).Concat(db.RemovedVoted.Select(r => r.StudentNo))
+        var taken = db.Students.Select(v => v.StudentNo).Concat(db.Voters.Select(v => v.StudentNo)).Concat(db.RemovedVoted.Select(r => r.StudentNo))
             .Where(n => n.StartsWith(prefix) && n.Length == 11)
             .Select(n => int.TryParse(n[6..], out var k) ? k : 0);
         int next = taken.DefaultIfEmpty(0).Max() + 1;

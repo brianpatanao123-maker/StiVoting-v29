@@ -6,59 +6,145 @@
   <title>Add Election · STI Voting Admin</title>
   <link rel="icon" href="/img/favicon-64.png">
   <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
-  <script src="/js/loader.js?v=88"></script>
-  <link rel="stylesheet" href="/css/app.css?v=88">
+  <script src="/js/loader.js?v=90"></script>
+  <link rel="stylesheet" href="/css/app.css?v=90">
 </head>
 <body>
-<script src="/js/app.js?v=88"></script>
+<script src="/js/app.js?v=90"></script>
 <script>
 let ME;
+// Drafts are kept in this browser on this laptop (shortcut: not shared between computers; move them to the database if several admins need them).
+const DRAFTS = "lovote-election-drafts";
+const readDrafts = () => { try { return JSON.parse(localStorage.getItem(DRAFTS) || "[]"); } catch { return []; } };
+const writeDrafts = (list) => { try { localStorage.setItem(DRAFTS, JSON.stringify(list)); return true; } catch { return false; } };
+const fileToData = (f) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(f); });
+// Rebuilt by hand: the page's security rules don't allow fetch() on data: addresses.
+const dataToFile = (url, name) => { const [head, b64] = url.split(","), bin = atob(b64), bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); return new File([bytes], name || "header.jpg", { type: head.slice(5, head.indexOf(";")) }); };
+
 (async function () {
   ME = await adminShell("add", "Add Election");
   if (!ME) return;
   if (!ME.isOwner) return location.replace("/admin/organizations.html");   // only Head Admins add elections
   const e = ME.election;
   $("#content").innerHTML = `
-    <div class="page-head"><div class="grow"><h1>Add Election</h1><p class="muted">Adds an organization with its own election. You check the details before it's added.</p></div></div>
+    <div class="page-head">
+      <div class="grow"><h1>Add Election</h1><p class="muted">Adds an organization with its own election. Save it as a draft to finish later; you check the details before it's added.</p></div>
+      <button class="btn btn-ghost" id="drafts" type="button">${icon("list")} Drafts <span class="pill" id="draftN"></span></button>
+    </div>
     <section class="card settings-single">
     <form id="f" class="card-body form-grid" novalidate>
       <div class="field"><label for="o-name">Organization</label><input class="input" id="o-name" name="name" maxlength="60" placeholder="e.g. IT Society" autocomplete="off"></div>
       <div class="field"><label for="o-el">Election name</label><input class="input" id="o-el" name="election" maxlength="200" placeholder="e.g. IT Society Election 2026" autocomplete="off"></div>
       <div class="field span-2"><label for="o-det">Details</label><textarea class="input" id="o-det" name="details" rows="2" maxlength="500" placeholder="What this election is for (optional)"></textarea></div>
+      <div class="field span-2"><span class="re-title">Header image <span class="faint">(optional)</span></span>
+        <div class="hdr-drop" id="hdr"><img id="hdrImg" alt="" hidden><span id="hdrTxt">${icon("upload")} Choose a picture or drag it here · JPG, PNG or WEBP, up to 8 MB</span></div>
+        <div class="row" style="margin-top:6px"><button class="btn btn-ghost btn-sm hidden" id="hdrX" type="button">${icon("trash")} Remove picture</button></div>
+        <span class="hint">Shown on this election's card in Elections, on students' My elections page, and as the banner of its sign-in page.</span></div>
       <div class="field"><label for="o-sy">School year</label><input class="input" id="o-sy" name="schoolYear" maxlength="50" value="${esc(e.schoolYear)}"></div>
       <div class="field"><label for="o-ca">Campus</label><input class="input" id="o-ca" name="campus" maxlength="100" value="${esc(e.campus)}"></div>
       ${daysField("o-date")}
       <div class="field"><label for="o-open">Voting opens</label><input class="input" type="time" id="o-open" name="opens" value="${esc(e.opens)}"></div>
       <div class="field"><label for="o-close">Voting closes</label><input class="input" type="time" id="o-close" name="closes" value="${esc(e.closes)}"></div>
+      <div class="span-2 field"><span class="re-title">Who can vote</span><div id="who">${skeleton()}</div></div>
       <div class="field span-2"><label for="o-pl">Party-lists</label><textarea class="input" id="o-pl" name="partylists" rows="4" placeholder="One per line (optional)"></textarea><span class="hint">You can add logos, colors and more party-lists later.</span></div>
-      <div class="span-2 row wrap"><button class="btn btn-primary" type="submit">Review details</button><a class="btn btn-ghost" href="/admin/organizations.html">Cancel</a></div>
+      <div class="span-2 row wrap"><button class="btn btn-primary" type="submit">Review details</button><button class="btn btn-ghost" id="saveDraft" type="button">${icon("download")} Save as draft</button><a class="btn btn-ghost" href="/admin/organizations.html">Cancel</a><span class="small muted" id="draftNote"></span></div>
     </form>
     <div id="review" class="hidden">
       <div class="card-head"><h3 tabindex="-1">Check the details</h3></div>
-      <div class="card-body stack"><dl class="kv" id="rows"></dl>
+      <div class="card-body stack"><img id="revImg" class="hdr-preview" alt="" hidden><dl class="kv" id="rows"></dl>
       <div class="row wrap"><button class="btn btn-primary" id="save" type="button">Add election</button><button class="btn btn-ghost" id="back" type="button">Back to edit</button></div></div>
     </div></section>`;
-  const f = $("#f"), days = bindDays("o-date", []);
-  let v;
+
+  const f = $("#f");
+  let days = bindDays("o-date", []), who, V, v, header = null, draftId = null;
+  const countDrafts = () => { const n = readDrafts().length; $("#draftN").textContent = n; $("#draftN").hidden = !n; };
+  countDrafts();
+  try { V = await api("/api/admin/election/voters"); who = ruleEditor($("#who"), { rule: RULE_EMPTY(), options: V.options }); } catch (x) { toast(x.message, "error"); }
+
+  // Header image
+  const setHeader = (file) => {
+    header = file;
+    $("#hdrImg").hidden = !file; $("#hdrTxt").hidden = !!file; $("#hdrX").classList.toggle("hidden", !file);
+    if (file) $("#hdrImg").src = previewFile(file);
+  };
+  dropZone($("#hdr"), { maxMb: 8, onFile: setHeader });
+  $("#hdrX").onclick = () => setHeader(null);
+
+  // Drafts: everything on the form, kept in this browser
+  const values = () => ({ ...formData(f), days: days(), rule: who?.get(), picked: who?.picked() || [] });
+  $("#saveDraft").onclick = async () => {
+    const d = { id: draftId || Date.now().toString(36), savedAt: new Date().toISOString(), ...values() };
+    if (header) try { d.header = await fileToData(header); d.headerName = header.name; } catch {}
+    const list = readDrafts().filter((x) => x.id !== d.id);
+    let ok = writeDrafts([d, ...list]);
+    if (!ok && d.header) { delete d.header; ok = writeDrafts([d, ...list]); if (ok) toast("Draft saved without the picture (too big to keep in a draft).", "ok"); }
+    if (!ok) return toast("The draft couldn't be saved: this browser's storage is full. Delete an old draft and try again.", "error");
+    draftId = d.id; countDrafts();
+    $("#draftNote").textContent = `Draft saved ${new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.`;
+    toast("Draft saved. Open it any time from Drafts.", "ok");
+  };
+  const loadDraft = async (d) => {
+    for (const [k, val] of Object.entries(d)) { const el = f.elements[k]; if (el && typeof val === "string") el.value = val; }
+    days = bindDays("o-date", d.days || []);
+    if (V) who = ruleEditor($("#who"), { rule: d.rule || RULE_EMPTY(), options: V.options, picked: d.picked || [] });
+    setHeader(d.header ? await dataToFile(d.header, d.headerName) : null);
+    draftId = d.id;
+    $("#draftNote").textContent = `Continuing the draft saved ${fmtDateTime(d.savedAt)}.`;
+  };
+  $("#drafts").onclick = () => {
+    const list = readDrafts();
+    openModal({
+      title: "Election drafts", wide: true,
+      body: list.length ? `<p class="small muted" style="margin-bottom:12px">Saved on this laptop's browser. Continue one to finish and add it.</p><div class="draft-list">${list.map((d) => `
+          <div class="draft-row">${d.header ? `<img src="${esc(d.header)}" alt="">` : `<span class="draft-ph">${icon("calendar")}</span>`}
+            <span class="grow"><b>${esc(d.name || "Untitled organization")}</b><br><span class="small muted">${esc(d.election || "No election name yet")} · saved ${esc(fmtDateTime(d.savedAt))}</span></span>
+            <button class="btn btn-primary btn-sm" type="button" data-go="${esc(d.id)}">Continue</button><button class="btn btn-ghost btn-sm" type="button" data-rm="${esc(d.id)}">${icon("trash")} Delete</button></div>`).join("")}</div>`
+        : `<div class="empty">${icon("list")}<div>No drafts yet. Use <b>Save as draft</b> to keep an election you're not ready to add.</div></div>`,
+      foot: `<button class="btn btn-ghost" data-close>Close</button>`,
+      onMount: (el, close) => {
+        $$("[data-go]", el).forEach((b) => (b.onclick = async () => { await loadDraft(readDrafts().find((d) => d.id === b.dataset.go)); close(); show(false); toast("Draft opened.", "ok"); }));
+        $$("[data-rm]", el).forEach((b) => (b.onclick = async () => {
+          if (!(await confirmModal("Delete this draft?", "It's removed from this browser. This can't be undone.", "Delete draft", true))) return;
+          writeDrafts(readDrafts().filter((d) => d.id !== b.dataset.rm));
+          if (draftId === b.dataset.rm) draftId = null;
+          countDrafts(); b.closest(".draft-row").remove();
+        }));
+      },
+    });
+  };
+
   const show = (review) => { f.classList.toggle("hidden", review); $("#review").classList.toggle("hidden", !review); scrollTo(0, 0); (review ? $("#review h3") : $("#o-name")).focus(); };
   f.onsubmit = (ev) => {
     ev.preventDefault();
     v = formData(f);
     v.days = days();
     v.partylists = v.partylists.split("\n").map((x) => x.trim()).filter(Boolean);
+    if (!who) return toast("Wait a moment for the student list to load.", "error");
+    v.voters = who.get();
+    const n = Number($("#who").dataset.count || 0);
     if (!v.name || !v.election || !v.schoolYear || !v.campus) return toast("Fill in the organization, election name, school year and campus.", "error");
     if (!v.days.length || !v.opens || !v.closes) return toast("Set the election days and voting hours.", "error");
     if (v.closes <= v.opens) return toast("Voting must close after it opens.", "error");
+    if (!n) return toast("No students can vote with these choices. Choose who can vote.", "error");
+    $("#revImg").hidden = !header; if (header) $("#revImg").src = $("#hdrImg").src;
     $("#rows").innerHTML = [["Organization", v.name], ["Election", v.election], ["Details", v.details], ["School year", v.schoolYear], ["Campus", v.campus],
-      ["Election days", fmtDays(v)], ["Voting hours", `${fmtTime(v.opens)} – ${fmtTime(v.closes)} each day`], ["Party-lists", v.partylists.join(", ")]]
+      ["Election days", fmtDays(v)], ["Voting hours", `${fmtTime(v.opens)} – ${fmtTime(v.closes)} each day`], ["Who can vote", `${fmtNum(n)} student${n === 1 ? "" : "s"} (${{ all: "everyone", match: "students who match", pick: "hand-picked" }[v.voters.mode]})`], ["Header image", header ? header.name : ""], ["Party-lists", v.partylists.join(", ")]]
       .map(([k, x]) => `<dt>${k}</dt><dd style="text-align:left;overflow-wrap:anywhere">${esc(x) || "None"}</dd>`).join("");
     show(true);
   };
   $("#back").onclick = () => show(false);
   $("#save").onclick = async (ev) => {
     const done = busy(ev.currentTarget, "Adding");
-    try { await api("/api/admin/clubs/", { body: v }); location.href = "/admin/organizations.html"; }
-    catch (x) { done(); toast(x.message, "error"); }
+    let r;
+    try { r = await api("/api/admin/clubs/", { body: v }); }
+    catch (x) { done(); return toast(x.message, "error"); }
+    if (draftId) writeDrafts(readDrafts().filter((d) => d.id !== draftId));
+    if (header) {
+      const fd = new FormData(); fd.append("file", header);
+      try { await api(`/api/admin/clubs/${r.id}/banner`, { body: fd }); }
+      catch (x) { toast(`${r.name} was added, but the picture wasn't: ${x.message}`, "error"); await new Promise((ok) => setTimeout(ok, 2500)); }
+    }
+    location.href = "/admin/organizations.html";
   };
 })();
 </script>

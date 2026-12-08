@@ -357,9 +357,9 @@ const ADMIN_NAV = [
   ]],
   ["Election Setup", [
     ["add", "/admin/add-election.html", "plus", "Add Election"],
-    ["clubs", "/admin/organizations.html", "flag", "Links"],
+    ["clubs", "/admin/organizations.html", "flag", "Elections"],
   ]],
-  ["Elections", [["elections"]]],
+  ["My elections", [["elections"]]],
   ["Academic", [
     ["voters", "/admin/voters.html", "users", "Student Voters"],
     ["overgroup", "", "chart", "Overview Result", [
@@ -875,6 +875,106 @@ function refreshTimer(sel, seconds, fn) {
   };
   draw(); t = setTimeout(tick, 1000);
   return () => { if (!running) run(); };
+}
+
+// =============================================================
+// WHO CAN VOTE — the conditions of one election (Add Election and the Election page).
+// Picks students from Student Voters (the campus list): everyone, those matching ticked groups,
+// or hand-picked students only; plus students added or left out by hand.
+// =============================================================
+const RULE_EMPTY = () => ({ mode: "all", depts: [], courses: [], years: [], sections: [], include: [], exclude: [] });
+function ruleEditor(host, { rule, options, picked = [], locked = false, onChange } = {}) {
+  const r = { ...RULE_EMPTY(), ...structuredClone(rule || {}) };
+  const names = Object.fromEntries(picked.map((s) => [s.studentNo, s]));
+  const off = locked ? "disabled" : "";
+  const chip = (k, v, label, dept = "") => `<button type="button" class="chip re-chip" data-k="${k}" data-v="${esc(v)}" data-dept="${esc(dept)}" aria-pressed="${r[k].includes(v)}" ${off}>${esc(label)}</button>`;
+  const O = options;
+  host.innerHTML = `<div class="re">
+    <div class="seg re-mode" role="group" aria-label="Who can vote">${[["all", "Everyone"], ["match", "Students who match"], ["pick", "Hand-picked only"]].map(([m, l]) => `<button type="button" data-mode="${m}" aria-pressed="${r.mode === m}" ${off}>${l}</button>`).join("")}</div>
+    <p class="small muted re-help"></p>
+    <div class="re-match">
+      <fieldset class="re-group"><legend>Department <span class="small muted">(one)</span></legend><div class="re-chips">${O.depts.map((d) => chip("depts", d, d === "College" ? "Tertiary (College)" : d, d)).join("")}</div></fieldset>
+      <fieldset class="re-group"><legend>Program</legend>${O.depts.map((d) => `<div class="re-dept" data-dept="${esc(d)}"><div class="re-sub">${esc(d)}</div><div class="re-chips">${O.courses.filter((c) => c.dept === d).map((c) => chip("courses", c.code, c.code, d)).join("")}</div></div>`).join("")}</fieldset>
+      <fieldset class="re-group"><legend>Year level</legend><div class="re-chips">${O.years.map((y) => chip("years", y.year, y.label, y.dept)).join("")}</div></fieldset>
+      <fieldset class="re-group"><legend>Block / section</legend><div class="re-chips re-scroll">${O.sections.map((s) => chip("sections", s, s)).join("") || '<span class="small muted">No sections yet.</span>'}</div></fieldset>
+      <p class="small muted">Tick nothing in a group to allow all of it. Ticked groups must all match: for example BSIT + 1st Year = first-year BSIT students only.</p>
+    </div>
+    <div class="re-pick">
+      <label class="re-label" for="reQ"></label>
+      <div class="search">${icon("search")}<input class="input" id="reQ" placeholder="Search a student by name, Voter ID, LRN or e-mail" autocomplete="off" maxlength="80" ${off}></div>
+      <div class="re-hits" aria-live="polite"></div>
+      <div class="re-lists"></div>
+    </div>
+    <div class="re-count" aria-live="polite"></div>
+  </div>`;
+  const $h = (s) => $(s, host), $$h = (s) => $$(s, host);
+  let t, seq = 0;
+  const count = () => {
+    clearTimeout(t);
+    $h(".re-count").innerHTML = '<span class="small muted">Counting…</span>';
+    t = setTimeout(async () => {
+      const my = ++seq;
+      try {
+        const p = await api("/api/admin/election/voters/preview", { body: { rule: r } });
+        if (my !== seq) return;
+        $h(".re-count").innerHTML = `${icon("users")}<span><b>${fmtNum(p.count)}</b> student${p.count === 1 ? "" : "s"} can vote${p.sample.length ? ` <span class="small muted">· ${esc(p.sample.map(personName).join(" · "))}${p.count > p.sample.length ? "…" : ""}</span>` : ""}</span>`;
+        host.dataset.count = p.count;
+      } catch (e) { $h(".re-count").textContent = e.message; }
+    }, 250);
+  };
+  const lists = () => {
+    const row = (k, label) => r[k].length ? `<div class="re-list"><b>${label} (${r[k].length})</b><div class="re-chips">${r[k].map((sn) => `<span class="pill ${k === "exclude" ? "pill-red" : "pill-blue"} re-pill">${esc(names[sn] ? personName(names[sn].name) : sn)} <span class="mono small">${esc(sn)}</span>${locked ? "" : `<button type="button" class="icon-btn" data-drop="${k}" data-sn="${sn}" aria-label="Remove ${esc(sn)}">${icon("close")}</button>`}</span>`).join("")}</div></div>` : "";
+    $h(".re-lists").innerHTML = row("include", r.mode === "pick" ? "Chosen" : "Added by hand") + (r.mode === "pick" ? "" : row("exclude", "Left out"));
+    $$h("[data-drop]").forEach((b) => (b.onclick = () => { r[b.dataset.drop] = r[b.dataset.drop].filter((x) => x !== b.dataset.sn); changed(); }));
+  };
+  const mode = () => {
+    $$h("[data-mode]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === r.mode)));
+    $h(".re-match").hidden = r.mode !== "match";
+    $h(".re-help").textContent = { all: "Every student on Student Voters can vote. You can still leave some out below.", match: "Only students in the groups you tick can vote.", pick: "Only the students you choose below can vote, for example club members from different blocks and levels." }[r.mode];
+    $h(".re-label").textContent = r.mode === "pick" ? "Choose the students who can vote" : "Add or leave out individual students";
+    lists();
+  };
+  // One department at a time: picking College hides Basic Education's programs and levels (and the other way round).
+  const dept = () => {
+    const d = r.depts[0];
+    $$h("[data-k=depts]").forEach((b) => (b.disabled = locked || (!!d && b.dataset.v !== d)));
+    $$h(".re-dept").forEach((x) => (x.hidden = !!d && x.dataset.dept !== d));
+    $$h("[data-k=years]").forEach((b) => (b.hidden = !!d && b.dataset.dept !== d));
+  };
+  const changed = () => { mode(); dept(); count(); onChange?.(r); };
+  $$h("[data-mode]").forEach((b) => (b.onclick = () => { r.mode = b.dataset.mode; $h(".re-hits").innerHTML = ""; $h("#reQ").value = ""; changed(); }));
+  $$h(".re-chip").forEach((b) => (b.onclick = () => {
+    const k = b.dataset.k, v = k === "years" ? Number(b.dataset.v) : b.dataset.v, on = !r[k].includes(v);
+    r[k] = on ? [...r[k], v] : r[k].filter((x) => x !== v);
+    b.setAttribute("aria-pressed", String(on));
+    if (k === "depts" && on) {   // drop programs and levels of the other department
+      const keep = (x) => x.dataset.dept === v;
+      $$h("[data-k=courses], [data-k=years]").forEach((x) => { if (!keep(x) && x.getAttribute("aria-pressed") === "true") { const kk = x.dataset.k, vv = kk === "years" ? Number(x.dataset.v) : x.dataset.v; r[kk] = r[kk].filter((y) => y !== vv); x.setAttribute("aria-pressed", "false"); } });
+    }
+    changed();
+  }));
+  let qt;
+  $h("#reQ").oninput = (e) => {
+    clearTimeout(qt);
+    const q = e.target.value.trim();
+    if (q.length < 2) { $h(".re-hits").innerHTML = ""; return; }
+    qt = setTimeout(async () => {
+      let hits = [];
+      try { hits = await api("/api/admin/students?q=" + encodeURIComponent(q)); } catch (x) { return toast(x.message, "error"); }
+      $h(".re-hits").innerHTML = hits.map((s) => { names[s.studentNo] = s; const inc = r.include.includes(s.studentNo), exc = r.exclude.includes(s.studentNo);
+        return `<div class="re-hit"><span class="grow"><b>${esc(personName(s.name))}</b><br><span class="small muted mono">${esc(s.studentNo)}</span> <span class="small muted">· ${esc(s.course)} ${esc(yearLabel(s.year))} · ${esc(s.section)}</span></span>
+          <button type="button" class="btn btn-ghost btn-sm" data-pick="include" data-sn="${s.studentNo}" ${inc ? "disabled" : ""}>${inc ? "Added" : r.mode === "pick" ? "Choose" : "Add"}</button>
+          ${r.mode === "pick" ? "" : `<button type="button" class="btn btn-ghost btn-sm" data-pick="exclude" data-sn="${s.studentNo}" ${exc ? "disabled" : ""}>${exc ? "Left out" : "Leave out"}</button>`}</div>`; }).join("") || '<p class="small muted">No student matches.</p>';
+      $$h("[data-pick]").forEach((b) => (b.onclick = () => {
+        const k = b.dataset.pick, other = k === "include" ? "exclude" : "include", sn = b.dataset.sn;
+        r[other] = r[other].filter((x) => x !== sn);
+        if (!r[k].includes(sn)) r[k] = [...r[k], sn];
+        b.disabled = true; b.textContent = k === "include" ? "Added" : "Left out"; changed();
+      }));
+    }, 200);
+  };
+  mode(); dept(); count();
+  return { get: () => structuredClone(r), picked: () => Object.values(names).filter((s) => r.include.includes(s.studentNo) || r.exclude.includes(s.studentNo)) };
 }
 
 // =============================================================

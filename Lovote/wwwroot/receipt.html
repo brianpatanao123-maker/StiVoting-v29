@@ -6,8 +6,8 @@
   <title>Voting receipt · STI Voting</title>
   <link rel="icon" href="/img/favicon-64.png">
   <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
-  <script src="/js/loader.js?v=88"></script>
-  <link rel="stylesheet" href="/css/app.css?v=88">
+  <script src="/js/loader.js?v=90"></script>
+  <link rel="stylesheet" href="/css/app.css?v=90">
 </head>
 <body>
   <div id="top"></div>
@@ -15,7 +15,7 @@
   <div id="foot"></div>
 
 <script src="/vendor/lenis.min.js"></script>
-<script src="/js/app.js?v=88"></script>
+<script src="/js/app.js?v=90"></script>
 <script>smoothScroll();</script>
 <script>
 $("#page").innerHTML = skeleton();
@@ -59,9 +59,16 @@ $("#page").innerHTML = skeleton();
   reveal($("#page"));
   if (sessionStorage.getItem("sti-just-voted")) { sessionStorage.removeItem("sti-just-voted"); }
   // Shared computers: sign out automatically so the next student starts fresh.
-  let left = 60;
-  const tick = () => { const el = $("#autoOut"); if (el) el.textContent = `This computer signs you out automatically in ${left} s for the next voter.`; if (left-- <= 0) logout("/"); else setTimeout(tick, 1000); };
+  let left = 60, stay = false;
+  const tick = () => { if (stay) return; const el = $("#autoOut"); if (el) el.textContent = `This computer signs you out automatically in ${left} s for the next voter.`; if (left-- <= 0) logout("/"); else setTimeout(tick, 1000); };
   tick();
+  // Still on the voter list of another open election: show it, and don't sign them out yet.
+  api("/api/voter/elections").then((L) => {
+    const more = L.filter((x) => x.canVote);
+    if (!more.length) return;
+    stay = true; $("#autoOut").textContent = "";
+    $(".ticket").insertAdjacentHTML("afterend", `<div class="alert alert-info no-print" style="max-width:620px;margin:18px auto 0">${icon("info")}<span><b>You can still vote in ${more.map((x) => esc(x.election)).join(", ")}.</b> <a href="/elections.html">Go to My elections</a></span></div>`);
+  }).catch(() => {});
 })();
 </script>
 </body>

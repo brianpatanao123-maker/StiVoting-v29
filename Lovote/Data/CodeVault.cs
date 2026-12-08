@@ -19,10 +19,10 @@ public class CodeVault
         try { return _p.Unprotect(enc); } catch { return null; }
     }
 
-    /// <summary>Gives every voter without one a voting code the admin can view. Runs at startup.</summary>
+    /// <summary>Gives every student on the campus list without one a voting code the admin can view. Runs at startup.</summary>
     public void EnsureCodes(Store store)
     {
-        var missing = store.Read(db => db.Voters.Where(v => v.CodeEnc == null).Select(v => v.StudentNo).ToList());
+        var missing = store.Read(db => db.Students.Where(v => v.CodeEnc == null).Select(v => v.StudentNo).ToList());
         if (missing.Count == 0) return;
         Console.WriteLine($"[codes] Creating voting codes for {missing.Count} voters…");
         // Hashing is slow on purpose, so do it in parallel and outside the database lock.
@@ -34,7 +34,7 @@ public class CodeVault
         });
         store.Write(db =>
         {
-            foreach (var v in db.Voters.Where(v => v.CodeEnc == null))
+            foreach (var v in db.Students.Where(v => v.CodeEnc == null))
                 if (made.TryGetValue(v.StudentNo, out var c)) { v.CodeHash = c.hash; v.CodeEnc = c.enc; }
             return 0;
         });

@@ -31,7 +31,7 @@ public static class Roster
         new() { Code = "MAWD", Name = "SHS – Mobile App and Web Development", Dept = Rules.BasicEd, Years = ShsYears.ToList() },
     };
 
-    public record Row(int Line, string? StudentNo, string Name, string Course, string Dept, int Year, string Section, string? Code)
+    public record Row(int Line, string? StudentNo, string Name, string Course, string Dept, int Year, string Section, string? Code, string? Email = null)
     {
         /// <summary>Identifies a student when the file has no Voter ID: name + program.</summary>
         public string NameKey => Key(Name, Course);
@@ -101,7 +101,9 @@ public static class Roster
             var code = Cell(r, "code").ToUpperInvariant();
             if (code.Length is > 0 and < 6) { problems.Add(new(line, sn, name, "Voting code must be at least 6 characters (or leave it blank to generate one).")); continue; }
 
-            var row = new Row(line, sn.Length > 0 ? sn : null, name, course.Code, course.Dept, year, section, code.Length > 0 ? code : null);
+            var email = Cell(r, "email").ToLowerInvariant();
+            if (email.Length > 0 && (email.Length > 254 || !Regex.IsMatch(email, @"^[^\s@]+@[^\s@]+\.[a-z]{2,}$"))) { problems.Add(new(line, sn, name, $"E-mail \"{email}\" isn't valid (or leave it blank to make one from the name and number).")); continue; }
+            var row = new Row(line, sn.Length > 0 ? sn : null, name, course.Code, course.Dept, year, section, code.Length > 0 ? code : null, email.Length > 0 ? email : null);
             if (row.StudentNo != null && seenId.TryGetValue(row.StudentNo, out var dupId)) { problems.Add(new(line, sn, name, $"Same Voter ID as row {dupId} in this file.")); continue; }
             if (seenName.TryGetValue(row.NameKey, out var dupName)) { problems.Add(new(line, sn, name, $"Same name and program as row {dupName} in this file.")); continue; }
             if (row.StudentNo != null) seenId[row.StudentNo] = line;
@@ -167,6 +169,7 @@ public static class Roster
                 "year" or "yearlevel" or "yr" or "level" or "yrlevel" or "grade" or "gradelevel" or "yearsection" or "yrsec" => "year",
                 "section" or "block" or "sec" or "class" or "blocksection" or "sectionblock" => "section",
                 "votingcode" or "code" or "password" or "votingpassword" or "electioncode" => "code",
+                "email" or "emailaddress" or "schoolemail" or "studentemail" or "outlook" or "mail" or "outlookemail" => "email",
                 _ => null,
             };
             if (key != null && !map.ContainsKey(key)) map[key] = i;

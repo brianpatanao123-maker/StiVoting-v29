@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My elections · STI Voting</title>
+  <link rel="icon" href="/img/favicon-64.png">
+  <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
+  <script src="/js/loader.js?v=90"></script>
+  <link rel="stylesheet" href="/css/app.css?v=90">
+</head>
+<body>
+  <div id="top"></div>
+  <main class="page" id="page"></main>
+  <div id="foot"></div>
+
+<script src="/vendor/lenis.min.js"></script>
+<script src="/js/app.js?v=90"></script>
+<script>smoothScroll();</script>
+<script>
+// A student on the voter list of more than one election picks one here; each counts once.
+Site.load().then((x) => idleSignOut(x.voterIdleMinutes || 5));
+$("#page").innerHTML = skeleton();
+(async function () {
+  let L;
+  try { L = await api("/api/voter/elections"); } catch { location.href = HOME; return; }
+  $("#top").innerHTML = `<header class="topbar"><div class="topbar-in"><a class="brand" href="${HOME}">${brand()}</a><div class="center"><span class="title">My elections</span></div><div class="user">${themeToggle()}</div></div></header>`;
+  $("#foot").innerHTML = footer();
+  $("#page").innerHTML = `
+    <div class="page-head">
+      <div class="grow"><h1>My elections</h1><p class="muted">You can vote once in each election below. Choose one to start.</p></div>
+      <button class="btn btn-ghost" onclick="logout('/')">${icon("logout")} Sign out</button>
+    </div>
+    <div class="my-elections">${L.map((x) => `
+      <section class="card card-pad my-el">
+        ${x.banner ? `<div class="my-el-banner" style="background-image:url('${esc(x.banner)}')"></div>` : ""}
+        <div class="row between wrap" style="align-items:flex-start">
+          <div class="grow"><div class="eyebrow">${esc(x.name)}</div><h2>${esc(x.election)}</h2></div>
+          ${x.hasVoted ? '<span class="pill pill-green"><span class="dot"></span>Voted</span>' : statusPill(x.status)}
+        </div>
+        <p class="small muted">${esc(x.note)}</p>
+        ${x.canVote ? `<button class="btn btn-primary" data-e="${x.id}">Vote now ${icon("arrow")}</button>` : x.hasVoted ? `<button class="btn btn-ghost" data-e="${x.id}">View receipt</button>` : ""}
+      </section>`).join("") || '<div class="card empty">You aren\'t on the voter list of any election.</div>'}</div>`;
+  $$("[data-e]").forEach((b) => (b.onclick = async () => {
+    const done = busy(b, "Opening");
+    try {
+      const r = await api("/api/voter/choose", { body: { e: Number(b.dataset.e) } });
+      try { sessionStorage.setItem("sti-e", String(r.e)); sessionStorage.removeItem("sti-ballot"); } catch {}
+      location.href = r.hasVoted ? "/receipt.html" : "/ballot.html";
+    } catch (e) { done(); toast(e.message, "error"); }
+  }));
+  reveal($("#page"));
+})();
+</script>
+</body>
+</html>

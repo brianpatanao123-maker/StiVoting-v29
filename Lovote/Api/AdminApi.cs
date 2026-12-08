@@ -9,7 +9,7 @@ public record AdminLoginReq(string? Username, string? Password);
 public record StatusReq(string Status);
 public record PasswordReq(string? Current, string? New);
 public record ElectionReq(string? Name, string? SchoolYear, string? Campus, string[]? Days, string? Opens, string? Closes);
-public record VoterReq(string? StudentNo, string? Name, string? Course, int Year, string? Section, string? Code);
+public record VoterReq(string? StudentNo, string? Name, string? Course, int Year, string? Section, string? Code, string? Email);
 public record PositionReq(string? Name, string? Type, string? Dept, string? Course, int? Year, int? Order, int? Seats);
 public record PartylistReq(string? Name, string? Short, string? Color, string? Motto);
 public record ResetReq(string? Password, string? Confirm, bool KeepVoters);
@@ -54,50 +54,41 @@ public static class AdminApi
         });
 
         // ---------------- Reset for the next election ----------------
-        // Permanently deletes this election's votes, candidates, party-lists and (optionally) voters.
-        // Keeps: admin accounts, programs, positions and the election details.
-        g.MapPost("/reset", (ResetReq req, Store s, Council council, CodeVault vault, Schedule sched, ClaimsPrincipal user, IWebHostEnvironment env) =>
+        // Permanently deletes this election's votes, candidates and party-lists, and clears who voted.
+        // Keeps: admin accounts, programs, positions, the election details and who can vote.
+        g.MapPost("/reset", (ResetReq req, Store s, Council council, Organization org, Elections all, Schedule sched, ClaimsPrincipal user, IWebHostEnvironment env) =>
         {
             if (req.Confirm != "RESET") throw new ApiError(400, "Type RESET to confirm.");
             if (!Passwords.Verify(req.Password ?? "", council.Read(db => AuthApi.Me(db, user).PasswordHash))) throw new ApiError(400, "Admin password is incorrect.");
-            var (keepIds, hadBallots) = s.Read(db =>
+            var hadBallots = s.Read(db =>
             {
                 if (db.Election.Status is "Open" or "Scheduled") throw new ApiError(423, "Voting is open or scheduled. Close voting or go back to draft before resetting.");
-                return (req.KeepVoters ? db.Voters.Select(v => v.StudentNo).ToList() : new List<string>(), db.Votes.Count > 0 || db.NextTicket > 1);
+                return db.Votes.Count > 0 || db.NextTicket > 1;
             });
             // Keep this election in the history first. If that can't be saved, nothing is deleted.
             if (hadBallots && !sched.ArchiveIfNeeded(user.Identity!.Name!, evenIfNotClosed: true))
                 throw new ApiError(503, "The results couldn't be saved to the election history, so nothing was deleted. Check SQL Server and try again.");
-            // New codes for a kept register are made outside the lock (hashing takes a moment).
-            var fresh = new System.Collections.Concurrent.ConcurrentDictionary<string, (string code, string hash, string enc)>();
-            Parallel.ForEach(keepIds, sn => { var c = Passwords.NewCode(); fresh[sn] = (c, Passwords.Hash(c, 10_000), vault.Protect(c)); });
 
             var photos = new List<string>();
             var result = s.Write(db =>
             {
                 if (db.Election.Status is "Open" or "Scheduled") throw new ApiError(423, "Voting is open or scheduled. Close voting or go back to draft before resetting.");
-                int votes = db.Voters.Count(v => v.HasVoted), cands = db.Candidates.Count, parties = db.Partylists.Count, voters = db.Voters.Count;
+                int votes = db.Voters.Count(v => v.HasVoted), cands = db.Candidates.Count, parties = db.Partylists.Count;
                 photos.AddRange(db.Candidates.Select(c => c.Photo).Concat(db.Partylists.Select(p => p.Logo)).Where(p => !string.IsNullOrEmpty(p))!);
                 db.Votes.Clear();
                 db.Candidates.Clear();
                 db.Partylists.Clear();
                 db.RemovedVoted.Clear();
-                if (req.KeepVoters)
-                {
-                    foreach (var v in db.Voters)
-                    {
-                        if (!fresh.TryGetValue(v.StudentNo, out var f)) { var c = Passwords.NewCode(); f = (c, Passwords.Hash(c, 10_000), vault.Protect(c)); }
-                        v.HasVoted = false; v.VotedAt = null; v.Ticket = null; v.CodeHash = f.hash; v.CodeEnc = f.enc;
-                    }
-                }
-                else db.Voters.Clear();
+                // Voters stay chosen by the election's conditions; only who voted and who got a link is cleared.
+                foreach (var v in db.Voters) { v.HasVoted = false; v.VotedAt = null; v.Ticket = null; v.LinkSentAt = null; }
                 db.NextTicket = 1;
                 db.Election.Status = "Draft";
                 db.Election.RunId = Guid.NewGuid().ToString();   // a new election; the old one stays in the history
                 db.Election.CreatedAt = DateTime.UtcNow;
                 db.Election.ClosedAt = null;
-                return new { ok = true, ballotsCleared = votes, candidatesDeleted = cands, partylistsDeleted = parties, votersDeleted = req.KeepVoters ? 0 : voters, votersKept = req.KeepVoters ? voters : 0 };
+                return new { ok = true, ballotsCleared = votes, candidatesDeleted = cands, partylistsDeleted = parties, votersKept = db.Voters.Count };
             });
+            all.Sync(org);   // students who had voted but no longer fit the conditions leave the list now
             // Database is committed; now remove the old candidate photos from disk.
             foreach (var url in photos) Uploads.Delete(url, env.WebRootPath);
             Console.WriteLine($"[reset] Election data reset by {user.Identity!.Name} at {DateTime.Now:yyyy-MM-dd HH:mm}.");
@@ -216,78 +207,92 @@ public static class AdminApi
             });
         });
 
-        // ---------------- Voters ----------------
-        g.MapGet("/voters", (Store s, CodeVault vault, string? dept, string? course, int? year, string? section, string? status, string? q, int? page, int? size, bool? showCodes) => s.Read(db =>
+        // ---------------- Student Voters: the whole campus ----------------
+        // Every student who could vote, with their e-mail and one voting code for every election.
+        // "Voted" is shown for the election that is open in the admin (its own voter list).
+        g.MapGet("/voters", (Council c, Store s, CodeVault vault, string? dept, string? course, int? year, string? section, string? status, string? q, int? page, int? size, bool? showCodes) =>
         {
-            var list = Filter(db.Voters, dept, course, year, section, status, q).ToList();
-            int sz = Math.Clamp(size ?? 25, 5, 200), pg = Math.Max(1, page ?? 1);
-            var matrix = db.Courses.Select(c => new
+            var roll = RollOf(s);
+            return c.Read(db =>
             {
-                c.Code, c.Name, c.Dept,
-                years = c.Years.Select(y =>
+                var all = db.Students.Select(st => View(st, roll)).ToList();
+                var list = Filter(all, dept, course, year, section, status, q, roll).ToList();
+                int sz = Math.Clamp(size ?? 25, 5, 200), pg = Math.Max(1, page ?? 1);
+                var matrix = db.Courses.Select(co => new
                 {
-                    var vs = db.Voters.Where(v => v.Course == c.Code && v.Year == y).ToList();
-                    return new { year = y, eligible = vs.Count, voted = vs.Count(v => v.HasVoted) };
-                })
+                    co.Code, co.Name, co.Dept,
+                    years = co.Years.Select(y =>
+                    {
+                        var vs = all.Where(v => v.Course == co.Code && v.Year == y).ToList();
+                        return new { year = y, eligible = vs.Count, voted = vs.Count(v => v.HasVoted) };
+                    })
+                });
+                return new
+                {
+                    total = list.Count, voted = list.Count(v => v.HasVoted), inElection = list.Count(v => roll.ContainsKey(v.StudentNo)), page = pg, size = sz,
+                    items = list.Skip((pg - 1) * sz).Take(sz).Select(v => new { v.StudentNo, v.Name, v.Course, v.Dept, v.Year, v.Section, v.Email, v.HasVoted, v.VotedAt, v.Ticket, inElection = roll.ContainsKey(v.StudentNo), code = showCodes == true ? vault.Reveal(v.CodeEnc) : null }),
+                    courses = db.Courses, matrix, depts = Rules.Depts,
+                    sections = Filter(all, dept, course, year, null, null, null, roll).Select(v => v.Section).Distinct().OrderBy(x => x.Length).ThenBy(x => x)
+                };
             });
-            return new
-            {
-                total = list.Count, voted = list.Count(v => v.HasVoted), page = pg, size = sz,
-                items = list.Skip((pg - 1) * sz).Take(sz).Select(v => new { v.StudentNo, v.Name, v.Course, v.Dept, v.Year, v.Section, v.HasVoted, v.VotedAt, v.Ticket, code = showCodes == true ? vault.Reveal(v.CodeEnc) : null }),
-                courses = db.Courses, matrix, depts = Rules.Depts,
-                sections = Filter(db.Voters, dept, course, year, null, null, null).Select(v => v.Section).Distinct().OrderBy(x => x.Length).ThenBy(x => x)
-            };
-        }));
-
-        g.MapGet("/voters/export.csv", (Store s, CodeVault vault, string? dept, string? course, int? year, string? section, string? status, string? q, bool? codes) =>
-        {
-            var csv = s.Read(db =>
-            {
-                var sb = new StringBuilder("Voter ID,Name,Department,Program,Level,Block/Section,Status,Ticket" + (codes == true ? ",Voting Code" : "") + "\r\n");
-                foreach (var v in Filter(db.Voters, dept, course, year, section, status, q))
-                    sb.Append($"=\"{v.StudentNo}\",{Csv(v.Name)},{v.Dept},{v.Course},{Rules.YearLabel(v.Year)},{Rules.SectionWord(v.Dept)} {v.Section},{(v.HasVoted ? "Voted" : "Not voted")},{v.Ticket}{(codes == true ? "," + vault.Reveal(v.CodeEnc) : "")}\r\n");
-                return sb.ToString();
-            });
-            return Results.File(Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv)).ToArray(), "text/csv", "voter-register.csv");
         });
 
-        g.MapPost("/voters", (VoterReq req, Store s, CodeVault vault) =>
+        g.MapGet("/voters/export.csv", (Council c, Store s, CodeVault vault, string? dept, string? course, int? year, string? section, string? status, string? q, bool? codes) =>
         {
-            var sn = (req.StudentNo ?? "").Trim();
+            var roll = RollOf(s);
+            var csv = c.Read(db =>
+            {
+                var sb = new StringBuilder("Voter ID,Name,E-mail,Department,Program,Level,Block/Section,In this election,Status,Ticket" + (codes == true ? ",Voting Code" : "") + "\r\n");
+                foreach (var v in Filter(db.Students.Select(st => View(st, roll)), dept, course, year, section, status, q, roll))
+                    sb.Append($"=\"{v.StudentNo}\",{Csv(v.Name)},{Csv(v.Email ?? "")},{v.Dept},{v.Course},{Rules.YearLabel(v.Year)},{Rules.SectionWord(v.Dept)} {v.Section},{(roll.ContainsKey(v.StudentNo) ? "Yes" : "No")},{(v.HasVoted ? "Voted" : "Not voted")},{v.Ticket}{(codes == true ? "," + vault.Reveal(v.CodeEnc) : "")}\r\n");
+                return sb.ToString();
+            });
+            return Results.File(Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv)).ToArray(), "text/csv", "student-voters.csv");
+        });
+
+        g.MapPost("/voters", (VoterReq req, Council c, Elections all, CodeVault vault) =>
+        {
+            var sn = Roll.VoterId(req.StudentNo ?? "");
             var code = string.IsNullOrWhiteSpace(req.Code) ? Passwords.NewCode() : req.Code.Trim().ToUpperInvariant();
-            if (sn.Length > 0 && !Regex.IsMatch(sn, @"^\d{11}$")) throw new ApiError(400, "Voter ID must be 11 digits, or leave it blank to generate one.");
+            if (sn.Length > 0 && !Regex.IsMatch(sn, @"^\d{11}$")) throw new ApiError(400, "Voter ID must be 11 digits (or the 6-digit LRN), or leave it blank to generate one.");
             if (code.Length < 6) throw new ApiError(400, "Voting code must be at least 6 characters.");
+            var email = EmailOf(req.Email);
             var hash = Passwords.Hash(code);
-            var restoredVote = s.Write(db =>
+            sn = c.Write(db =>
             {
                 var course = ValidateVoter(db, req);
                 if (sn.Length == 0) sn = Rules.NextVoterId(db, course.Dept);
-                if (db.Voters.Any(v => v.StudentNo == sn)) throw new ApiError(409, "That Voter ID is already registered.");
-                var nv = new Voter { StudentNo = sn, Name = req.Name!.Trim(), Course = course.Code, Dept = course.Dept, Year = req.Year, Section = Rules.NormalizeSection(course.Dept, req.Year, req.Section), CodeHash = hash, CodeEnc = vault.Protect(code) };
-                var restored = Rules.RestorePriorVote(db, nv);
-                db.Voters.Add(nv);
-                return (restored, sn);
+                if (db.Students.Any(v => v.StudentNo == sn)) throw new ApiError(409, "That Voter ID is already registered.");
+                var name = req.Name!.Trim();
+                db.Students.Add(new Voter { StudentNo = sn, Name = name, Course = course.Code, Dept = course.Dept, Year = req.Year, Section = Rules.NormalizeSection(course.Dept, req.Year, req.Section), Email = email ?? Roll.SchoolEmail(name, sn), CodeHash = hash, CodeEnc = vault.Protect(code) });
+                return sn;
             });
-            return Results.Ok(new { code, studentNo = restoredVote.sn, alreadyVoted = restoredVote.restored });
+            all.SyncAll();
+            return Results.Ok(new { code, studentNo = sn });
         });
 
-        g.MapPut("/voters/{sn}", (string sn, VoterReq req, Store s) => s.Write(db =>
+        g.MapPut("/voters/{sn}", (string sn, VoterReq req, Council c, Elections all) =>
         {
-            var course = ValidateVoter(db, req);
-            var v = db.Voters.FirstOrDefault(x => x.StudentNo == sn) ?? throw new ApiError(404, "Voter not found.");
-            if (v.HasVoted && (v.Course != req.Course || v.Year != req.Year)) throw new ApiError(423, "Program and level can't change after the student has voted.");
-            v.Name = req.Name!.Trim(); v.Course = course.Code; v.Dept = course.Dept; v.Year = req.Year; v.Section = Rules.NormalizeSection(course.Dept, req.Year, req.Section);
-            return new { ok = true };
-        }));
+            var email = EmailOf(req.Email);
+            c.Write(db =>
+            {
+                var course = ValidateVoter(db, req);
+                var v = db.Students.FirstOrDefault(x => x.StudentNo == sn) ?? throw new ApiError(404, "Student not found.");
+                v.Name = req.Name!.Trim(); v.Course = course.Code; v.Dept = course.Dept; v.Year = req.Year; v.Section = Rules.NormalizeSection(course.Dept, req.Year, req.Section);
+                v.Email = email ?? Roll.SchoolEmail(v.Name, v.StudentNo);   // blank: made from the name and number again
+                return 0;
+            });
+            all.SyncAll();   // an election's voters follow changes to program, level or section
+            return Results.Ok(new { ok = true });
+        });
 
-        g.MapPost("/voters/{sn}/reset-code", (string sn, Store s, CodeVault vault) =>
+        g.MapPost("/voters/{sn}/reset-code", (string sn, Council c, CodeVault vault) =>
         {
             var code = Passwords.NewCode();
             var hash = Passwords.Hash(code);
-            s.Write(db =>
+            c.Write(db =>
             {
-                var v = db.Voters.FirstOrDefault(x => x.StudentNo == sn) ?? throw new ApiError(404, "Voter not found.");
-                if (v.HasVoted) throw new ApiError(423, "This student already voted. Their code can't be reissued.");
+                var v = db.Students.FirstOrDefault(x => x.StudentNo == sn) ?? throw new ApiError(404, "Student not found.");
                 v.CodeHash = hash;
                 v.CodeEnc = vault.Protect(code);
                 return 0;
@@ -295,19 +300,12 @@ public static class AdminApi
             return Results.Ok(new { code });
         });
 
-        g.MapDelete("/voters/{sn}", (string sn, Store s) => s.Write(db =>
+        g.MapDelete("/voters/{sn}", (string sn, Council c, Elections all) =>
         {
-            var v = db.Voters.FirstOrDefault(x => x.StudentNo == sn) ?? throw new ApiError(404, "Voter not found.");
-            if (v.HasVoted)
-            {
-                // Their ballot is anonymous and stays counted. Remember they voted so a re-added
-                // record comes back as Voted instead of getting a second ballot.
-                db.RemovedVoted.RemoveAll(r => r.StudentNo == v.StudentNo);
-                db.RemovedVoted.Add(new RemovedVoter { StudentNo = v.StudentNo, Name = v.Name, Ticket = v.Ticket, VotedAt = v.VotedAt, RemovedAt = DateTime.UtcNow });
-            }
-            db.Voters.Remove(v);
-            return new { ok = true, wasVoted = v.HasVoted };
-        }));
+            c.Write(db => { if (db.Students.RemoveAll(x => x.StudentNo == sn) == 0) throw new ApiError(404, "Student not found."); return 0; });
+            all.SyncAll();   // leaves every election where they haven't voted; a ballot already cast stays counted
+            return Results.Ok(new { ok = true });
+        });
 
         // ---------------- Ballot configuration ----------------
         g.MapGet("/config", (Store s) => s.Read(db => new
@@ -436,18 +434,34 @@ public static class AdminApi
     }
 
     // ---------------- helpers ----------------
-    static IEnumerable<Voter> Filter(IEnumerable<Voter> vs, string? dept, string? course, int? year, string? section, string? status, string? q)
+    // ---------------- helpers ----------------
+    /// <summary>The open election's voter list: who is in it, and whether they voted.</summary>
+    static Dictionary<string, Voter> RollOf(Store s) => s.Read(db => db.Voters.ToDictionary(v => v.StudentNo, v => new Voter { HasVoted = v.HasVoted, VotedAt = v.VotedAt, Ticket = v.Ticket, LinkSentAt = v.LinkSentAt }));
+
+    /// <summary>A campus student with their status in the open election.</summary>
+    static Voter View(Voter st, Dictionary<string, Voter> roll)
+    {
+        roll.TryGetValue(st.StudentNo, out var r);
+        return new Voter { StudentNo = st.StudentNo, Name = st.Name, Course = st.Course, Dept = st.Dept, Year = st.Year, Section = st.Section, Email = st.Email, CodeEnc = st.CodeEnc, HasVoted = r?.HasVoted == true, VotedAt = r?.VotedAt, Ticket = r?.Ticket };
+    }
+
+    static string? EmailOf(string? e) => string.IsNullOrWhiteSpace(e) ? null : Check.Email(e).ToLowerInvariant();
+
+    static IEnumerable<Voter> Filter(IEnumerable<Voter> vs, string? dept, string? course, int? year, string? section, string? status, string? q, Dictionary<string, Voter>? roll = null)
     {
         if (!string.IsNullOrEmpty(dept)) vs = vs.Where(v => v.Dept == dept);
         if (!string.IsNullOrEmpty(course)) vs = vs.Where(v => v.Course == course);
         if (year is > 0) vs = vs.Where(v => v.Year == year);
         if (!string.IsNullOrEmpty(section)) vs = vs.Where(v => v.Section == section);
         if (status == "voted") vs = vs.Where(v => v.HasVoted);
-        if (status == "not-voted") vs = vs.Where(v => !v.HasVoted);
+        if (status == "not-voted") vs = vs.Where(v => !v.HasVoted && (roll == null || roll.ContainsKey(v.StudentNo)));
+        if (status == "in" && roll != null) vs = vs.Where(v => roll.ContainsKey(v.StudentNo));
+        if (status == "out" && roll != null) vs = vs.Where(v => !roll.ContainsKey(v.StudentNo));
+        if (status == "no-email") vs = vs.Where(v => string.IsNullOrEmpty(v.Email));
         if (!string.IsNullOrWhiteSpace(q))
         {
             var t = q.Trim();
-            vs = vs.Where(v => v.StudentNo.Contains(t) || v.Name.Contains(t, StringComparison.OrdinalIgnoreCase));
+            vs = vs.Where(v => v.StudentNo.Contains(t) || v.Name.Contains(t, StringComparison.OrdinalIgnoreCase) || (v.Email ?? "").Contains(t, StringComparison.OrdinalIgnoreCase));
         }
         return vs.OrderBy(v => v.Dept == Rules.College ? 0 : 1).ThenBy(v => v.Course).ThenBy(v => v.Year).ThenBy(v => v.Section).ThenBy(v => v.Name);
     }
@@ -463,7 +477,7 @@ public static class AdminApi
     static void CheckBallotReady(Db db)
     {
         if (!db.Positions.Any()) throw new ApiError(400, "Add at least one position first.");
-        if (!db.Voters.Any()) throw new ApiError(400, "Add voters first.");
+        if (!db.Voters.Any()) throw new ApiError(400, "No students can vote in this election yet. Choose who can vote under Election > Who can vote.");
         var empty = db.Positions.Where(p => db.Candidates.All(c => c.PositionId != p.Id)).OrderBy(p => p.Order).Select(p => p.Name + (p.Dept != null && p.Course == null ? $" ({p.Dept})" : "")).ToList();
         if (empty.Count > 0)
             throw new ApiError(400, $"Add at least one candidate (or delete the position) first. No candidates yet: {string.Join(", ", empty.Take(8))}{(empty.Count > 8 ? $" and {empty.Count - 8} more" : "")}.");

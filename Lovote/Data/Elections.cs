@@ -54,6 +54,16 @@ public class Elections
 
     static string Schema(int id) => "org" + id;
 
+    /// <summary>Brings every election's voter list in line with the campus list and its conditions.</summary>
+    public void SyncAll() { foreach (var o in _all) Sync(o); }
+
+    /// <summary>Brings one election's voter list in line with the campus list and its conditions. Returns how many can vote.</summary>
+    public int Sync(Organization o)
+    {
+        var (campus, courses) = Council.Read(db => (db.Students.ToList(), db.Courses.ToList()));
+        return o.Store.Write(db => Roll.Sync(db, campus, courses, o.Id == 0));
+    }
+
     Organization Open(int id, string name, string details)
     {
         var store = new Store(_connect, "", "", Schema(id));
@@ -180,7 +190,7 @@ public class Elections
             Section NVARCHAR(10) NOT NULL, PhotoUrl NVARCHAR(300) NULL, Platform NVARCHAR(1000) NOT NULL, UNIQUE (PositionId, CandidateName))",
         @"CREATE TABLE dbo.Voters (VoterId CHAR(11) NOT NULL PRIMARY KEY, FullName NVARCHAR(150) NOT NULL, CourseCode NVARCHAR(10) NOT NULL REFERENCES dbo.Courses (CourseCode),
             Department NVARCHAR(30) NOT NULL, YearLevel INT NOT NULL, Section NVARCHAR(10) NOT NULL, CodeHash NVARCHAR(200) NOT NULL, CodeEncrypted NVARCHAR(MAX) NULL,
-            HasVoted BIT NOT NULL, VotedAt DATETIME2(0) NULL, TicketNo NVARCHAR(20) NULL)",
+            HasVoted BIT NOT NULL, VotedAt DATETIME2(0) NULL, TicketNo NVARCHAR(20) NULL, LinkSentAt DATETIME2(0) NULL)",
         "CREATE UNIQUE INDEX UX_Voters_TicketNo ON dbo.Voters (TicketNo) WHERE TicketNo IS NOT NULL",
         @"CREATE TABLE dbo.VoteTallies (TallyId INT IDENTITY(1,1) NOT NULL PRIMARY KEY, PositionId INT NOT NULL REFERENCES dbo.Positions (PositionId),
             CandidateId INT NULL REFERENCES dbo.Candidates (CandidateId), VoteCount INT NOT NULL CHECK (VoteCount >= 0), UNIQUE (PositionId, CandidateId))",

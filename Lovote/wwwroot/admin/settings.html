@@ -6,11 +6,11 @@
   <title>Settings · STI Voting Admin</title>
   <link rel="icon" href="/img/favicon-64.png">
   <script>try{var k=location.pathname.indexOf("/admin")===0?"sti-theme-admin":"sti-theme-voter";if(localStorage.getItem(k)==="dark")document.documentElement.dataset.theme="dark";var c=JSON.parse(localStorage.getItem("sti-colors")||"null"),r=document.documentElement.style;if(c){r.setProperty("--brand-primary",c.primary);r.setProperty("--brand-accent",c.accent);r.setProperty("--brand-highlight",c.highlight)}}catch(e){}</script>
-  <script src="/js/loader.js?v=88"></script>
-  <link rel="stylesheet" href="/css/app.css?v=88">
+  <script src="/js/loader.js?v=90"></script>
+  <link rel="stylesheet" href="/css/app.css?v=90">
 </head>
 <body>
-<script src="/js/app.js?v=88"></script>
+<script src="/js/app.js?v=90"></script>
 <script>
 let ME, E, S;
 const SECTIONS = {
@@ -107,6 +107,17 @@ RENDER.election = () => {
         ${openNow ? `<button class="btn btn-danger" id="endNow">${icon("lock")} Close voting</button>` : `<button class="btn btn-accent" id="openNow">${icon("flag")} ${st === "Closed" ? "Reopen voting" : "Open voting"}</button>`}
         ${st === "Draft" || st === "Closed" ? `<button class="btn btn-ghost" id="schedule">${icon("flag")} Schedule voting</button>` : ""}
         ${st === "Scheduled" ? `<button class="btn btn-ghost" id="unschedule">${icon("edit")} Back to draft</button>` : ""}
+        <button class="btn btn-ghost" id="sendLinks">${icon("send")} Send voting links</button>
+        <button class="btn btn-ghost" id="resendLinks">${icon("mail")} Resend…</button>
+      </div>
+      <div class="small muted" id="linkInfo" style="margin-top:12px"></div>
+      <div id="linkProg"></div>
+    </section>
+    <section class="card" id="whoCard">
+      <div class="card-head"><h3>Who can vote</h3><span id="whoPill"></span></div>
+      <div class="card-body">
+        <div id="who">${skeleton()}</div>
+        <div class="row wrap" style="margin-top:14px"><button class="btn btn-primary" id="saveWho" type="button">Save who can vote</button><span class="small muted" id="whoNote"></span></div>
       </div>
     </section>
     <section class="card">
@@ -123,6 +134,9 @@ RENDER.election = () => {
     </section>`;
 };
 WIRE.election = () => {
+  whoCan(); linkInfo();
+  $("#sendLinks").onclick = sendLinks;
+  $("#resendLinks").onclick = resendLinks;
   const days = bindDays("f-date", daysOf(E), E.status === "Open");
   $("#saveE")?.addEventListener("click", async (ev) => {
     ev.preventDefault();
@@ -155,6 +169,104 @@ WIRE.election = () => {
     catch (e) { toast(e.message, "error"); }
   });
 };
+
+// =====================================================================
+// Election: who can vote, and e-mailing the voting links
+// =====================================================================
+async function whoCan() {
+  let V;
+  try { V = await api("/api/admin/election/voters"); } catch (e) { return toast(e.message, "error"); }
+  if (!$("#who")) return;
+  const ed = ruleEditor($("#who"), { rule: V.rule, options: V.options, picked: V.picked, locked: V.locked });
+  const pill = (n) => ($("#whoPill").innerHTML = `<span class="pill pill-blue">${fmtNum(n)} can vote</span>`);
+  pill(V.count);
+  $("#saveWho").disabled = V.locked;
+  $("#whoNote").textContent = V.locked ? "Locked while voting is open or scheduled. Go back to draft to change it." : "Students added to Student Voters later join by themselves if they match.";
+  $("#saveWho").onclick = async (ev) => {
+    const done = busy(ev.currentTarget, "Saving");
+    try { const r = await api("/api/admin/election/voters", { method: "PUT", body: { rule: ed.get() } }); pill(r.count); toast(`Saved. ${fmtNum(r.count)} students can vote in this election.`, "ok"); linkInfo(); }
+    catch (e) { toast(e.message, "error"); }
+    done();
+  };
+}
+
+let linkPoll;
+async function linkInfo() {
+  let R, J;
+  try { [R, J] = await Promise.all([api("/api/admin/election/roll?show=all"), api("/api/admin/election/links")]); } catch { return; }
+  const c = R.counts, el = $("#linkInfo");
+  if (!el) return;
+  el.innerHTML = `Voting links: <b>${fmtNum(c.sent)}</b> of ${fmtNum(c.all)} sent · ${fmtNum(c.unsent)} not sent yet${c.noEmail ? ` · <span style="color:var(--red)">${fmtNum(c.noEmail)} without an e-mail</span>` : ""}`;
+  $("#sendLinks").disabled = E.status === "Closed" || J.running;
+  showJob(J);
+  clearTimeout(linkPoll);
+  if (J.running) linkPoll = setTimeout(linkInfo, 1000);
+}
+function showJob(J) {
+  const el = $("#linkProg");
+  if (!el) return;
+  if (!J.total) { el.innerHTML = ""; return; }
+  const done = J.sent + J.failed;
+  el.innerHTML = `<div class="link-prog">
+    <div class="row between small"><span>${J.running ? `Sending… ${fmtNum(done)} of ${fmtNum(J.total)}` : `Last send: ${fmtNum(J.sent)} sent${J.failed ? `, ${fmtNum(J.failed)} failed` : ""}`}${J.testMode ? " · <b>Test mode:</b> e-mail isn't set up in Settings > Email, so the e-mails were saved on this laptop (App_Data\\outbox) instead of sent" : ""}</span><b>${fmtPct(done, J.total)}</b></div>
+    <div class="bar" style="margin-top:6px"><span style="width:${pct(done, J.total)}%"></span></div>
+    ${J.stopped ? `<div class="alert alert-error" style="margin-top:8px">${icon("alert")}<span>${esc(J.stopped)}</span></div>` : ""}
+    ${J.problems.length ? `<details style="margin-top:6px"><summary class="small">Couldn't send to ${J.problems.length}</summary><ul class="small">${J.problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul></details>` : ""}
+  </div>`;
+}
+
+async function sendLinks() {
+  let R;
+  try { R = await api("/api/admin/election/roll?show=unsent"); } catch (e) { return toast(e.message, "error"); }
+  if (!R.counts.unsent) return toast("Everyone who can still vote has already been sent a link. Use Resend to send again.", "error");
+  if (!(await confirmModal("Send voting links?", `E-mail <b>${fmtNum(R.counts.unsent)}</b> student${R.counts.unsent === 1 ? "" : "s"} their personal voting link and QR code? The link fills in the student's Voter ID and code. Students who already got a link aren't sent another; use Resend for that.`, "Send links"))) return;
+  try { await api("/api/admin/election/links", { body: { studentNos: null } }); toast("Sending started. You can keep working; this page shows the progress.", "ok"); linkInfo(); }
+  catch (e) { toast(e.message, "error"); }
+}
+
+function resendLinks() {
+  const sel = new Set();
+  let show = "all", q = "", page = 1, R;
+  openModal({
+    title: "Resend voting links", wide: true,
+    body: `<p class="small muted" style="margin-bottom:12px">Choose students to e-mail their voting link again, for example if they can't find it or their e-mail was corrected on Student Voters.</p>
+      <div class="row wrap" style="gap:8px;margin-bottom:10px">
+        <div class="seg" id="rsShow">${[["all", "All"], ["unsent", "Not sent"], ["sent", "Sent"], ["no-email", "No e-mail"], ["voted", "Voted"]].map(([k, l]) => `<button type="button" data-show="${k}" aria-pressed="${k === "all"}">${l}</button>`).join("")}</div>
+        <label class="search grow" style="min-width:200px"><span class="sr-only">Search</span>${icon("search")}<input class="input" id="rsQ" placeholder="Search name, Voter ID or e-mail" maxlength="80"></label>
+      </div>
+      <div class="table-scroll" style="max-height:min(50vh,440px)"><table class="table"><thead><tr><th style="width:40px"><input type="checkbox" id="rsAll" aria-label="Select everyone on this page"></th><th>Student</th><th>E-mail</th><th>Link</th></tr></thead><tbody id="rsRows"></tbody></table></div>
+      <div class="pager"><span id="rsInfo"></span><div class="row"><button class="btn btn-ghost btn-sm" id="rsPrev">${icon("back")} Prev</button><button class="btn btn-ghost btn-sm" id="rsNext">Next ${icon("arrow")}</button></div></div>`,
+    foot: `<button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary" id="rsGo" disabled>Send to selected</button>`,
+    onMount: (el, close) => {
+      const upd = () => { const go = $("#rsGo", el); go.disabled = !sel.size; go.textContent = sel.size ? `Send to ${sel.size} selected` : "Send to selected"; };
+      const load = async () => {
+        try { R = await api(`/api/admin/election/roll?show=${show}&page=${page}&q=${encodeURIComponent(q)}`); } catch (e) { return toast(e.message, "error"); }
+        $("#rsRows", el).innerHTML = R.items.map((s) => {
+          const ok = !s.hasVoted && s.email;
+          return `<tr><td><input type="checkbox" data-sn="${s.studentNo}" ${sel.has(s.studentNo) ? "checked" : ""} ${ok ? "" : "disabled"} aria-label="Select ${esc(s.name)}"></td>
+            <td><b style="font-weight:500">${esc(personName(s.name))}</b><br><span class="small muted mono">${esc(s.studentNo)}</span></td>
+            <td class="small">${s.email ? esc(s.email) : '<span style="color:var(--red)">No e-mail</span>'}</td>
+            <td>${s.hasVoted ? '<span class="pill pill-green">Voted</span>' : s.linkSentAt ? `<span class="pill pill-blue" title="${esc(fmtDateTime(s.linkSentAt))}">Sent</span>` : '<span class="pill">Not sent</span>'}</td></tr>`;
+        }).join("") || `<tr><td colspan="4"><div class="empty">No students here.</div></td></tr>`;
+        $("#rsInfo", el).textContent = `${fmtNum(R.total)} student${R.total === 1 ? "" : "s"} · page ${page} of ${Math.max(1, Math.ceil(R.total / R.size))}`;
+        $("#rsPrev", el).disabled = page <= 1; $("#rsNext", el).disabled = page * R.size >= R.total;
+        $("#rsAll", el).checked = false;
+        $$("[data-sn]", el).forEach((c) => (c.onchange = () => { c.checked ? sel.add(c.dataset.sn) : sel.delete(c.dataset.sn); upd(); }));
+      };
+      $$("[data-show]", el).forEach((b) => (b.onclick = () => { show = b.dataset.show; page = 1; $$("[data-show]", el).forEach((x) => x.setAttribute("aria-pressed", String(x === b))); load(); }));
+      let t;
+      $("#rsQ", el).oninput = (e) => { clearTimeout(t); t = setTimeout(() => { q = e.target.value.trim(); page = 1; load(); }, 250); };
+      $("#rsPrev", el).onclick = () => { page--; load(); };
+      $("#rsNext", el).onclick = () => { page++; load(); };
+      $("#rsAll", el).onchange = (e) => { $$("[data-sn]:not(:disabled)", el).forEach((c) => { c.checked = e.target.checked; e.target.checked ? sel.add(c.dataset.sn) : sel.delete(c.dataset.sn); }); upd(); };
+      $("#rsGo", el).onclick = async () => {
+        try { await api("/api/admin/election/links", { body: { studentNos: [...sel] } }); close(); toast(`Sending to ${sel.size} student${sel.size === 1 ? "" : "s"}.`, "ok"); linkInfo(); }
+        catch (e) { toast(e.message, "error"); }
+      };
+      load();
+    },
+  });
+}
 
 // =====================================================================
 // Appearance: dark mode, system colors, front-page banner
@@ -682,9 +794,9 @@ RENDER.data = () => `
     <div class="card-body">
       <p>Clears this election so you can prepare a new one. If any ballots were cast, the final results are copied to the history above first.</p>
       <ul class="list-tight">
-        <li>Kept: the election history, admin accounts, programs, positions and election details</li>
+        <li>Kept: the election history, admin accounts, programs, positions, election details, Student Voters and who can vote</li>
         <li>Deleted: votes and tickets, candidates and their photos, party-lists and their logos</li>
-        <li>Deleted unless you keep them: the voter register</li>
+        <li>Cleared: who voted and who was sent a voting link (students can vote again in the new election with the same code)</li>
       </ul>
       <div class="row wrap" style="margin-top:16px">
         <button class="btn btn-danger-solid" id="resetBtn" ${E.status === "Open" || E.status === "Scheduled" ? "disabled" : ""}>${icon("trash")} Reset election data</button>
@@ -731,9 +843,7 @@ async function startReset() {
     title: "Reset election data",
     body: `<div class="alert alert-error" style="margin-bottom:16px">${icon("alert")}<span><b>This can't be undone.</b> The data is removed from the database, not hidden.</span></div>
       <form id="rf" class="stack" autocomplete="off">
-        <label class="row" style="align-items:flex-start;gap:10px;cursor:pointer">
-          <input type="checkbox" id="r-keep" style="width:18px;height:18px;margin-top:2px;accent-color:var(--blue)">
-          <span><b>Keep the voter register</b><br><span class="small muted">Students stay registered, are marked Not voted, and get new voting codes. Leave unticked to delete all voters too.</span></span>
+        <label class="row hidden"><input type="checkbox" id="r-keep" checked>
         </label>
         <div class="field"><label for="r-word">Type <b class="mono">RESET</b> to confirm</label><input class="input mono" id="r-word" autocapitalize="characters" spellcheck="false"></div>
         <div class="field"><label for="r-pw">Your admin password</label><input class="input" type="password" id="r-pw" autocomplete="current-password"></div>
