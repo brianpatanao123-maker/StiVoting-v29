@@ -255,9 +255,10 @@ app.Lifetime.ApplicationStarted.Register(() =>
     Console.WriteLine("==============================================================");
     Console.WriteLine("  STI Voting server is running. Keep this window open.");
     Console.WriteLine($"  Admin (this laptop only):  http://localhost:{port}/admin/login.html");
-    var lan = LocalAddresses().ToList();
+    var lan = StiVoting.Api.SettingsApi.VoterNetworks();
     if (lan.Count == 0) Console.WriteLine("  No network found — connect the laptop to the router/Wi-Fi.");
-    foreach (var ip in lan) Console.WriteLine($"  Voters on the network open:  http://{ip}:{port}");
+    else Console.WriteLine($"  MAIN voter link ({lan[0].Network}):  http://{lan[0].Ip}:{port}   (its QR code is on Admin > Links)");
+    foreach (var (ip, net) in lan.Skip(1)) Console.WriteLine($"  Also works on {net}:  http://{ip}:{port}");
     Console.WriteLine("==============================================================");
     Console.WriteLine();
 });
@@ -274,10 +275,3 @@ static IEnumerable<IPAddress> AllOwnAddresses() =>
         .SelectMany(n => n.GetIPProperties().UnicastAddresses)
         .Select(a => { var ip = a.Address; if (ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal) ip = new IPAddress(ip.GetAddressBytes()); return ip; })
         .Append(IPAddress.Loopback).Append(IPAddress.IPv6Loopback);
-
-static IEnumerable<IPAddress> LocalAddresses() =>
-    NetworkInterface.GetAllNetworkInterfaces()
-        .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
-        .SelectMany(n => n.GetIPProperties().UnicastAddresses)
-        .Select(a => a.Address)
-        .Where(a => a.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a) && !a.ToString().StartsWith("169.254."));

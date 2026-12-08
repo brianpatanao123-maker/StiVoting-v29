@@ -9,6 +9,7 @@
   <ItemGroup>
     <!-- Microsoft SQL Server driver (downloaded automatically from NuGet when you build). -->
     <PackageReference Include="Microsoft.Data.SqlClient" Version="5.2.2" />
+    <PackageReference Include="QRCoder" Version="1.6.0" />
   </ItemGroup>
 
   <ItemGroup>

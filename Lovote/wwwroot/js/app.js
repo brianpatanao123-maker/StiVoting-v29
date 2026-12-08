@@ -45,6 +45,7 @@ ICONS.calendar = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 ICONS.palette = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.7-.9 1.4-1.9-.4-1.2.4-2.1 1.6-2.1H17a4 4 0 0 0 4-4c0-5.5-4-10-9-10z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10" cy="7" r="1.2"/><circle cx="15" cy="7.5" r="1.2"/></svg>';
 ICONS.panel = '<svg class="p-close" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M5 2h14a3 3 0 0 1 3 3v14a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V5a3 3 0 0 1 3-3Zm0 2.5a.5.5 0 0 0-.5.5v14a.5.5 0 0 0 .5.5h8v-15Z"/></svg>';
 ICONS.panelOpen = '<svg class="p-open" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M5 2h14a3 3 0 0 1 3 3v14a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3v-6h2.5v6a.5.5 0 0 0 .5.5h8v-15H5a.5.5 0 0 0-.5.5v6H2V5a3 3 0 0 1 3-3Z"/><path d="M1.5 12h8.5M7 9l3 3-3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+ICONS.heart = '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 21s-7.5-4.6-9.6-9.3C.9 8.3 3 4.5 6.7 4.5c2.1 0 3.5 1.1 4.3 2.4.4.6 1.6.6 2 0 .8-1.3 2.2-2.4 4.3-2.4 3.7 0 5.8 3.8 4.3 7.2C19.5 16.4 12 21 12 21Z"/></svg>';
 ICONS.down = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
 ICONS.pie = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12A9 9 0 1 1 12 3"/><path d="M12 3a9 9 0 0 1 9 9h-9z"/></svg>';
 ICONS.chart = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>';
@@ -217,8 +218,26 @@ function brand(sub) {
   return `<span class="brand-mark lv"><span class="lv-logo" role="img" aria-label="LoVote"></span></span><span><span class="brand-name">Student Elections</span>${sub ? `<span class="brand-sub" style="display:block">${esc(sub)}</span>` : ""}</span>`;
 }
 
+// The footer of the voter pages: brand, the motto, privacy promise and who to e-mail.
+const CONTACT_EMAIL = "lovote.admin@gmail.com";
 function footer() {
-  return `<footer class="footer"><span>© 2026 STI Student Electoral Commission</span><nav><a href="#" onclick="return false">Privacy &amp; ballot secrecy</a><a href="#" onclick="return false">Election support</a></nav></footer>`;
+  return `<footer class="site-foot">
+    <div class="site-foot-in">
+      <div class="sf-brand">
+        <span class="sf-mark" role="img" aria-label="LoVote"></span>
+        <div><b>LoVote</b><span>STI Student Electoral Commission</span></div>
+      </div>
+      <p class="sf-quote"><span class="sf-heart" aria-hidden="true">${ICONS.heart}</span>Vote with <em>Love</em></p>
+      <div class="sf-contact">
+        <span>Questions about voting?</span>
+        <a href="mailto:${CONTACT_EMAIL}">${icon("mail")}${CONTACT_EMAIL}</a>
+      </div>
+    </div>
+    <div class="sf-bar">
+      <span>© ${new Date().getFullYear()} LoVote · STI Student Electoral Commission</span>
+      <span>${icon("lock")}One student, one ballot. Who you vote for stays private.</span>
+    </div>
+  </footer>`;
 }
 
 // ------------ Modal ------------

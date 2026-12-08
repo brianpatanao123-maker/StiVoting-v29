@@ -215,10 +215,30 @@ public static class SettingsApi
     static string Sha(string s) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(s)));
     static string Safe(string? s) => new string((s ?? "election").Where(char.IsLetterOrDigit).ToArray());
 
-    public static IEnumerable<IPAddress> LanAddresses() =>
+    /// <summary>
+    /// This laptop's addresses for voters, best first: a cable or Wi-Fi network with a router, then other
+    /// networks, then the Mobile hotspot (always 192.168.137.1), then virtual adapters (VPN, Hyper-V…) last.
+    /// The first one is the main voter link and its QR code; it is worked out again at every request.
+    /// </summary>
+    public static List<(IPAddress Ip, string Network)> VoterNetworks() =>
         NetworkInterface.GetAllNetworkInterfaces()
             .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
-            .SelectMany(n => n.GetIPProperties().UnicastAddresses)
-            .Select(a => a.Address)
-            .Where(a => a.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a) && !a.ToString().StartsWith("169.254."));
+            .SelectMany(n =>
+            {
+                var p = n.GetIPProperties();
+                bool router = p.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any));
+                bool wired = n.NetworkInterfaceType == NetworkInterfaceType.Ethernet, wifi = n.NetworkInterfaceType == NetworkInterfaceType.Wireless80211;
+                bool virt = System.Text.RegularExpressions.Regex.IsMatch(n.Name + " " + n.Description, "Virtual|Hyper-V|VMware|VirtualBox|vEthernet|WSL|Docker|Bluetooth|TAP-|VPN|Tailscale|ZeroTier", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                return p.UnicastAddresses.Select(a => a.Address)
+                    .Where(a => a.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a) && !a.ToString().StartsWith("169.254."))
+                    .Select(a =>
+                    {
+                        bool hotspot = a.ToString().StartsWith("192.168.137.");   // Windows always gives its Mobile hotspot this network
+                        int rank = hotspot ? 6 : virt ? 9 : (router ? 0 : 3) + (wired ? 0 : wifi ? 1 : 2);
+                        return (a, hotspot ? "Mobile hotspot" : wired && !virt ? "Cable (Ethernet)" : wifi ? "Wi-Fi" : n.Name, rank);
+                    });
+            })
+            .OrderBy(x => x.rank).Select(x => (x.a, x.Item2)).ToList();
+
+    public static IEnumerable<IPAddress> LanAddresses() => VoterNetworks().Select(x => x.Ip);
 }

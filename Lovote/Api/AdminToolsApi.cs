@@ -69,6 +69,16 @@ public static class AdminToolsApi
             return Results.Ok(new { r.voters, r.candidates, r.positions, r.partylists, r.programs, history = past });
         });
 
+        // ---------------- QR code of a voter link (Links page) ----------------
+        g.MapGet("/qr.svg", (string? text) =>
+        {
+            var t = (text ?? "").Trim();
+            if (t.Length is 0 or > 300) throw new ApiError(400, "Nothing to put in the QR code.");
+            using var gen = new QRCoder.QRCodeGenerator();
+            using var data = gen.CreateQrCode(t, QRCoder.QRCodeGenerator.ECCLevel.M);
+            return Results.Text(new QRCoder.SvgQRCode(data).GetGraphic(10), "image/svg+xml");
+        });
+
         // ---------------- Dropdown data (programs, levels, blocks/sections) from the database ----------------
         g.MapGet("/lookups", (Store s) => s.Read(db => new
         {

@@ -17,7 +17,7 @@ public static class ClubsApi
 
         g.MapGet("/", (Elections all, HttpContext ctx) => new
         {
-            addresses = SettingsApi.LanAddresses().Select(ip => $"http://{ip}:{ctx.Connection.LocalPort}/").ToList(),
+            addresses = SettingsApi.VoterNetworks().Select(x => new { url = $"http://{x.Ip}:{ctx.Connection.LocalPort}/", network = x.Network }).ToList(),
             items = all.All.Select(o => o.Store.Read(db => new
             {
                 o.Id, o.Name, o.Details, voters = db.Voters.Count, voted = db.Voters.Count(v => v.HasVoted),
